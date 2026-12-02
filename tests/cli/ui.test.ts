@@ -6,6 +6,7 @@ import {
   divider,
   glyphs,
   joinCapped,
+  stripAnsi,
   strWidth,
   truncateMiddle,
   truncateVisible,
@@ -159,7 +160,7 @@ describe('custom select picker', () => {
       state: 'submit',
       columns: 80,
     })
-    expect(out).toContain('✓ Create schedule')
+    expect(stripAnsi(out)).toContain('✓ Create schedule')
     expect(out).not.toContain('Rectify schedule')
     expect(out).not.toContain('┌')
   })

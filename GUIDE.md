@@ -160,7 +160,7 @@ npm run unislot -- solve `
 | `--absolute-gap <n>` | Stop the primary RED proof when its incumbent-to-bound gap is at most `n` students |
 | `--prove-plateau <seconds>` | Stop proving the active objective after its incumbent and bound plateau for this long |
 
-Omit `--time-limit`, `--absolute-gap`, and `--prove-plateau` for an unbounded prove-to-optimal run. Before CP-SAT search, UniSlot builds a DSATUR + polish warm start and injects structural RED/clash lower bounds as model cuts. Gap and plateau controls apply to the primary RED phase.
+Omit `--time-limit`, `--absolute-gap`, and `--prove-plateau` for an unbounded prove-to-optimal run. Before CP-SAT search, UniSlot runs a multi-chain simulated-annealing warm start (worker threads; reproducible from seed/chains/moves) and injects structural RED/clash lower bounds as model cuts. Gap and plateau controls apply to the primary RED phase.
 
 **Seeds / reproduction tokens:** Each run prints a reproduction token `seed/workers/portfolio/sat` (e.g. `77/8/0/0`) and stores the same fields in `summary.json` / `snapshot.json` (`repro_token`, `seed`, `workers`, `portfolio`, `allow_saturday_for_math`). To reproduce the same schedule:
 
@@ -225,7 +225,7 @@ solver failure. `proven_optimal: true` certifies the minimum RED count;
 
 | Phase | Goal |
 |-------|------|
-| Warm start | DSATUR + light SA polish → CP-SAT hints |
+| Warm start | Multi-chain annealing (RED → clash → balance), pins honoured → CP-SAT hints; never worse than DSATUR |
 | Portfolio race | Optional (`--portfolio k`); multi-seed RED-first race — wall-clock, not seed-reproducible |
 | Building model | Encoding courses, conflict edges, faculty, students into CP-SAT |
 | 1/3 Minimizing RED | Lex level 1 — prove minimum unique RED-student count |

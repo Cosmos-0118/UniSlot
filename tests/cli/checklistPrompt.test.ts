@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PassThrough } from 'node:stream'
-import { strWidth } from '../../cli/theme'
+import { stripAnsi, strWidth } from '../../cli/theme'
 import {
   checklistPrompt,
   renderChecklistFrame,
@@ -47,7 +47,7 @@ describe('renderChecklistFrame', () => {
     expect(text).toContain('RA002  Bala')
     expect(text.match(/RA001 {2}Asha/g)).toHaveLength(1)
     const heading = out.findIndex((l) => l.includes('RA002  Bala'))
-    expect(out[heading - 1]!.replace(/[│\s]/g, '')).toBe('')
+    expect(stripAnsi(out[heading - 1]!).replace(/[│\s]/g, '')).toBe('')
   })
 
   it('shows ticks, tags, counters and the focused detail', () => {

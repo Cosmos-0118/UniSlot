@@ -106,19 +106,28 @@ def build_model(instance: dict[str, Any]) -> BuiltModel:
         needed_pairs.add(key)
         edge_weights[key] = edge_weights.get(key, 0) + w
 
-    student_pair_lists: list[list[tuple[str, str]]] = []
+    # Students with the same course set share one RED flag (weight = head count), which
+    # shrinks the model without changing the objective.
+    student_groups: dict[tuple[str, ...], int] = {}
     for student in instance.get("students") or []:
         scourses = [str(x) for x in (student.get("courses") or []) if str(x) in day]
-        scourses = list(dict.fromkeys(scourses))
+        scourses = sorted(dict.fromkeys(scourses))
         if len(scourses) < 2:
             continue
+        group_key = tuple(scourses)
+        student_groups[group_key] = student_groups.get(group_key, 0) + 1
+
+    student_pair_lists: list[list[tuple[str, str]]] = []
+    student_weights: list[int] = []
+    for group_key, head_count in student_groups.items():
         pairs: list[tuple[str, str]] = []
-        for i, ca in enumerate(scourses):
-            for cb in scourses[i + 1 :]:
+        for i, ca in enumerate(group_key):
+            for cb in group_key[i + 1 :]:
                 key = _pair_key(ca, cb)
                 needed_pairs.add(key)
                 pairs.append(key)
         student_pair_lists.append(pairs)
+        student_weights.append(head_count)
 
     same_day: dict[tuple[str, str], cp_model.IntVar] = {}
     for a, b in sorted(needed_pairs):
@@ -170,10 +179,13 @@ def build_model(instance: dict[str, Any]) -> BuiltModel:
             model.AddImplication(p, red)
         red_flags.append(red)
 
-    n_students = len(red_flags)
+    n_students = sum(student_weights)
     red_students = model.NewIntVar(0, max(0, n_students), "red_students")
     if red_flags:
-        model.Add(red_students == sum(red_flags))
+        model.Add(
+            red_students
+            == sum(weight * flag for weight, flag in zip(student_weights, red_flags))
+        )
     else:
         model.Add(red_students == 0)
 

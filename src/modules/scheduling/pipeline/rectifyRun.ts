@@ -672,20 +672,22 @@ async function solveWithPinnedDays(args: {
   signal?: AbortSignal
 }) {
   const { runCpsatScheduler } = await import('../solver/cpsatBridge')
-  const { buildGreedyHint } = await import('../solver/greedyHint')
+  const { buildAnnealedHint } = await import('../solver/anneal/hint')
   const { computeSchedulingLowerBounds } = await import('../solver/lowerBounds')
   const { options, emit } = args
 
-  const warm = buildGreedyHint({
+  // Pinned days are constants of the search, so only the free courses are annealed.
+  const warm = await buildAnnealedHint({
     courseSections: args.courseSections,
-    conflictGraph: args.conflictGraph,
     facultyConstraints: args.facultyConstraints,
     students: args.students,
     allowSaturdayForMath: args.allowSaturdayForMath,
     saturdayExtraCourseCodes: args.saturdayExtraCourseCodes,
+    fixedDays: args.fixedDays,
     seed: options.seed ?? 42,
+    maxThreads: options.cpsatWorkers,
+    signal: args.signal,
   })
-  // Pinned days win over the heuristic so the hint never contradicts the model.
   const hint = { ...warm.hint, ...args.fixedDays }
 
   const structuralLb = computeSchedulingLowerBounds(

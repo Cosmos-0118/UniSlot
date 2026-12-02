@@ -68,3 +68,21 @@ Re-run the benchmark after each step and keep only the changes that help.
 ## 5. Known limits carried over
 - Options like `--portfolio`, `--absolute-gap`, `--prove-plateau`, `--prove-strategy` exist in the old CLI. Keep them working; if a step above makes one meaningless, keep accepting it and print a one-line note.
 - Edit semantics (`--on-full`, `--on-clash`, and so on) stay exactly as the old CLI defines them; only the solving underneath gets faster.
+
+## 6. Implementation status
+
+Done (all checks green: `npm run typecheck`, `npm run lint`, `npm test` 308 tests, `pytest` in `solver/cpsat`):
+
+- **A. Measure** — `npm run benchmark -- --xlsx <file> | --synthetic 150x4000 [--cpsat 60] [--out r.json]` reports read, parse, preprocess, instance build, bounds, greedy vs anneal (RED/clash/time), sequential vs parallel export and, with `--cpsat`, the whole pipeline. Pipeline `timings` now also carry `read_seconds`, `parse_seconds`, `anneal_seconds`, `export_seconds`, `total_seconds`. They are not written into `run-log.json`: that log is embedded in the exports, and wall-clock values would break byte-identical output for a seed.
+- **B. Annealing warm start** — `src/modules/scheduling/solver/anneal/` replaces `greedyHint` in solve, late, rectify and fix-course. Three-stage lexicographic annealing (RED → clash → balance/excess), O(students in course) per move, faculty groups and pinned days are hard rules, 8 logical chains on `worker_threads` (falls back to in-thread). The result depends only on `seed/chains/moves`, never on thread count. `greedyHint.ts` stays as the baseline in tests.
+- **Safety net** — after CP-SAT returns, the annealed hint is kept if it is lexicographically better (a time-limited solve could return a worse timetable). Any optimality claim is dropped in that case.
+- **D (part)** — students with identical course sets share one weighted RED flag in the CP-SAT model.
+- **E (part)** — the Python interpreter is resolved once per process. The default is already one solver process with all cores (`--portfolio 0`).
+- **F (part)** — eager exports are built concurrently; bytes are identical to sequential builds. The gain is small (≈10%) because exceljs is CPU-bound on one thread.
+- **G (part)** — edit flows pass their pinned days into the annealer, so only free courses are searched.
+
+Deliberately not done:
+
+- **C, plateau as default / prove-time cap** — both depend on wall-clock, so the same seed would no longer give the same timetable (non-negotiable §3). They stay opt-in (`--prove-plateau`, `--absolute-gap`, `--time-limit`). Stopping when RED meets the structural bound already happens inside CP-SAT through the injected `red >= lb` cut.
+- **D, component split and clique symmetry breaking**, **E, binary instance format**, **G, component-only re-solve** — need the real workbook to show they pay off; revisit with benchmark numbers.
+- **Reference RED check (38 vs 29)** — the real workbook is not in the repository, so it has not been run here.

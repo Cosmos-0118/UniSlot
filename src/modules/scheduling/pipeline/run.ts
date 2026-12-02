@@ -165,7 +165,8 @@ export interface PipelineResult {
   timings?: Record<string, number>
 }
 
-async function buildEagerExportsSequential(
+/** Builds the requested workbooks concurrently; output bytes are identical to building them one by one. */
+async function buildEagerExports(
   kinds: Partial<Record<PipelineExportKind, boolean>>,
   artifacts: {
     schedule: Schedule | null
@@ -180,23 +181,21 @@ async function buildEagerExportsSequential(
   clashXlsx: ArrayBuffer | null
   courseEmailsXlsx: ArrayBuffer | null
 }> {
-  let scheduleXlsx: ArrayBuffer | null = null
-  let clashXlsx: ArrayBuffer | null = null
-  let courseEmailsXlsx: ArrayBuffer | null = null
   const exportOpts = artifacts.seed !== undefined ? { seed: artifacts.seed } : undefined
+  const none = Promise.resolve(null)
 
-  if (kinds.schedule && artifacts.allowScheduleXlsx && artifacts.schedule) {
-    scheduleXlsx = await buildScheduleXlsxBuffer(
-      artifacts.schedule,
-      artifacts.snapshot ? { snapshot: artifacts.snapshot, ...exportOpts } : exportOpts,
-    )
-  }
-  if (kinds.clash && artifacts.clashReport) {
-    clashXlsx = await buildClashXlsxBuffer(artifacts.clashReport, exportOpts)
-  }
-  if (kinds.courseEmails && artifacts.enrollmentRows.length > 0) {
-    courseEmailsXlsx = await buildCourseEmailsXlsxBuffer(artifacts.enrollmentRows, exportOpts)
-  }
+  const [scheduleXlsx, clashXlsx, courseEmailsXlsx] = await Promise.all([
+    kinds.schedule && artifacts.allowScheduleXlsx && artifacts.schedule
+      ? buildScheduleXlsxBuffer(
+          artifacts.schedule,
+          artifacts.snapshot ? { snapshot: artifacts.snapshot, ...exportOpts } : exportOpts,
+        )
+      : none,
+    kinds.clash && artifacts.clashReport ? buildClashXlsxBuffer(artifacts.clashReport, exportOpts) : none,
+    kinds.courseEmails && artifacts.enrollmentRows.length > 0
+      ? buildCourseEmailsXlsxBuffer(artifacts.enrollmentRows, exportOpts)
+      : none,
+  ])
 
   return { scheduleXlsx, clashXlsx, courseEmailsXlsx }
 }
@@ -208,11 +207,14 @@ export async function runPipeline(
 ): Promise<PipelineResult> {
   const emit = onProgress
   const signal = options?.signal
+  const runT0 = performance.now()
 
   emit({ stage: 'read', message: 'Reading first worksheet from workbook…', fraction: 0.02 })
   throwIfAborted(signal)
   const { readFirstSheetAsAoA } = await import('../io/excelIo')
+  const readT0 = performance.now()
   const aoa = await readFirstSheetAsAoA(arrayBuffer)
+  const readSeconds = (performance.now() - readT0) / 1000
   if (!aoa) {
     emit({
       stage: 'read',
@@ -246,8 +248,10 @@ export async function runPipeline(
 
   emit({ stage: 'parse', message: 'Parsing cells into enrollment rows…', fraction: 0.09 })
   throwIfAborted(signal)
+  const parseT0 = performance.now()
   const { rows, validation: parseValidation } = parseExcelRows(aoa)
   const { students, courses, enrollmentRows, validation } = loadAndValidate(rows, parseValidation)
+  const parseSeconds = (performance.now() - parseT0) / 1000
 
   if (!validation.is_valid || Object.keys(students).length === 0) {
     emit({
@@ -305,7 +309,7 @@ export async function runPipeline(
   const { buildSchedule, computeClashReport, auditScheduleHardConstraints, parallelHardCap } =
     await import('../solver/scheduler')
   const { runCpsatScheduler } = await import('../solver/cpsatBridge')
-  const { buildGreedyHint } = await import('../solver/greedyHint')
+  const { buildAnnealedHint } = await import('../solver/anneal/hint')
   const { computeSchedulingLowerBounds } = await import('../solver/lowerBounds')
   const { cpus } = await import('node:os')
   throwIfAborted(signal)
@@ -319,27 +323,24 @@ export async function runPipeline(
 
   emit({
     stage: 'schedule',
-    message: 'Building warm-start hint (DSATUR + polish)…',
+    message: 'Building warm-start hint (multi-chain annealing)…',
     fraction: SCHEDULE_LO,
     etaSeconds: null,
   })
   const solverSeed = options?.seed
-  const warm = buildGreedyHint({
+  const warm = await buildAnnealedHint({
     courseSections,
-    conflictGraph,
     facultyConstraints,
     students,
     allowSaturdayForMath,
     saturdayExtraCourseCodes,
     seed: solverSeed ?? 42,
+    maxThreads: options?.cpsatWorkers,
+    signal,
   })
   emit({
     stage: 'schedule',
-    message: `Warm start · clash ${warm.clash_weight} · RED ${warm.red_students}${
-      warm.timings
-        ? ` · DSATUR ${warm.timings.dsat_seconds.toFixed(2)}s · SA ${warm.timings.polish_seconds.toFixed(2)}s`
-        : ''
-    }`,
+    message: `Warm start · RED ${warm.red_students} · clash ${warm.clash_weight} · ${warm.chains} chains · ${warm.timings.anneal_seconds.toFixed(2)}s · anneal ${warm.repro}`,
     fraction: SCHEDULE_LO + 0.01,
     etaSeconds: null,
   })
@@ -575,16 +576,18 @@ export async function runPipeline(
   let scheduleXlsx: ArrayBuffer | null = null
   let clashXlsx: ArrayBuffer | null = null
   let courseEmailsXlsx: ArrayBuffer | null = null
+  let exportSeconds = 0
 
   if (options?.eagerExports) {
     emit({
       stage: 'export',
-      message: 'Serialising requested workbooks (one at a time)…',
+      message: 'Serialising requested workbooks…',
       fraction: 0.9,
       etaSeconds: null,
     })
     throwIfAborted(signal)
-    const built = await buildEagerExportsSequential(eagerKinds, {
+    const exportT0 = performance.now()
+    const built = await buildEagerExports(eagerKinds, {
       schedule,
       clashReport,
       enrollmentRows,
@@ -595,6 +598,7 @@ export async function runPipeline(
     scheduleXlsx = built.scheduleXlsx
     clashXlsx = built.clashXlsx
     courseEmailsXlsx = built.courseEmailsXlsx
+    exportSeconds = (performance.now() - exportT0) / 1000
   }
 
   const sectionCountForStats = Object.values(courseSections).reduce((n, s) => n + s.length, 0)
@@ -635,12 +639,16 @@ export async function runPipeline(
     ortools_version: ortoolsVersion,
     python_version: pythonVersion,
     timings: {
+      read_seconds: readSeconds,
+      parse_seconds: parseSeconds,
+      export_seconds: exportSeconds,
+      total_seconds: (performance.now() - runT0) / 1000,
       preprocess_seconds: preprocessSeconds,
       sectioning_seconds: sectioningSeconds,
       conflict_graph_seconds: conflictGraphSeconds,
       bounds_seconds: boundsSeconds,
-      dsat_seconds: warm.timings?.dsat_seconds ?? 0,
-      polish_seconds: warm.timings?.polish_seconds ?? 0,
+      anneal_build_seconds: warm.timings.anneal_build_seconds,
+      anneal_seconds: warm.timings.anneal_seconds,
       ...cpsat.timings,
     },
   }

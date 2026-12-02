@@ -18,6 +18,8 @@ import {
   resolveSystemPython,
   formatPythonSetupHelp,
 } from './resolvePython'
+import { compareScores, evaluateAssignment } from './anneal/chain'
+import { buildAnnealProblem } from './anneal/problem'
 
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url))
 /** Repo root: src/modules/scheduling/solver → ../../../../ */
@@ -127,8 +129,21 @@ async function pathExists(p: string): Promise<boolean> {
   }
 }
 
-export async function resolveCpsatPython(override?: string): Promise<string> {
-  if (override) return override
+/** Interpreter resolved once per process: later solves (portfolio members, edit flows) skip the probing. */
+const resolvedPython = new Map<string, Promise<string>>()
+
+export function resolveCpsatPython(override?: string): Promise<string> {
+  if (override) return Promise.resolve(override)
+  const cached = resolvedPython.get('')
+  if (cached) return cached
+  const pending = resolveCpsatPythonUncached()
+  resolvedPython.set('', pending)
+  // A failed lookup (e.g. before `npm run setup:cpsat`) must not stick.
+  pending.catch(() => resolvedPython.delete(''))
+  return pending
+}
+
+async function resolveCpsatPythonUncached(): Promise<string> {
   const venvUnix = path.join(CPSAT_DIR, '.venv', 'bin', 'python')
   const venvWin = path.join(CPSAT_DIR, '.venv', 'Scripts', 'python.exe')
   if (await pathExists(venvUnix)) return venvUnix
@@ -710,6 +725,53 @@ async function runPortfolioRace(
   return best
 }
 
+/**
+ * A time-limited CP-SAT run can return something worse than the annealed warm start it was given
+ * (hints are soft). Never ship a worse timetable than the one already in hand: when a complete,
+ * hard-rule-feasible hint beats the solver's answer lexicographically, return the hint instead and
+ * drop any optimality claim (a proof cannot coexist with a strictly better incumbent).
+ */
+export function keepBetterWarmStart(
+  solution: CpsatSolution,
+  hint: Record<string, number> | undefined,
+  ctx: {
+    courseSections: Record<string, Section[]>
+    students: Record<string, Student>
+    facultyConstraints: Record<string, string[]>
+    fixedDays?: Record<string, number>
+    allowSaturdayForMath?: boolean
+    saturdayExtraCourseCodes?: string[]
+  },
+): CpsatSolution {
+  if (!hint || solution.red_students == null || solution.clash_weight == null) return solution
+  const problem = buildAnnealProblem(ctx)
+  if (!problem.codes.every((code) => Number.isInteger(hint[code]))) return solution
+  const day = problem.codes.map((code) => hint[code]!)
+  const ev = evaluateAssignment(problem, day)
+  if (ev.rangeViolations || ev.pinnedViolations || ev.facultyViolations) return solution
+  const h = ev.score
+  // Levels the solver did not report are treated as equal, so a tie never swaps the answer.
+  const s = {
+    red: solution.red_students,
+    clash: solution.clash_weight,
+    balance: solution.weekday_balance_l1_scaled ?? h.balance,
+    excess: solution.parallel_excess ?? h.excess,
+  }
+  if (compareScores(h, s) >= 0) return solution
+  return {
+    ...solution,
+    status: 'FEASIBLE',
+    proven_optimal: false,
+    proven_levels: [],
+    slot_by_course: Object.fromEntries(problem.codes.map((code, i) => [code, day[i]!])),
+    red_students: h.red,
+    clash_weight: h.clash,
+    weekday_balance_l1_scaled: h.balance,
+    parallel_excess: h.excess,
+    message: `Warm-start incumbent (RED ${h.red}) beat the solver's returned solution (RED ${s.red}); keeping the warm start.`,
+  }
+}
+
 export async function runCpsatScheduler(
   courseSections: Record<string, Section[]>,
   conflictGraph: ConflictGraph,
@@ -800,6 +862,15 @@ export async function runCpsatScheduler(
   }
 
   if (options?.signal?.aborted) throw new PipelineCancelledError()
+
+  solution = keepBetterWarmStart(solution, options?.hint, {
+    courseSections,
+    students,
+    facultyConstraints,
+    fixedDays: options?.fixedDays,
+    allowSaturdayForMath: options?.allowSaturdayForMath,
+    saturdayExtraCourseCodes: options?.saturdayExtraCourseCodes,
+  })
 
   const slot_assignments = sectionSlotsFromCourseSlots(
     courseSections,

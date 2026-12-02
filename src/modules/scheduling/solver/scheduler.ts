@@ -15,6 +15,7 @@ export {
 export type { CpsatInstance, CpsatSolution, CpsatProgressEvent } from './cpsatInstance'
 export { runCpsatScheduler, spawnCpsatSolve, resolveCpsatPython, killAllCpsatChildren, installCpsatExitGuard, CPSAT_DIR, portfolioMemberWorkers } from './cpsatBridge'
 export { buildGreedyHint } from './greedyHint'
+export { buildAnnealedHint } from './anneal/hint'
 export type { GreedyHintResult } from './greedyHint'
 export {
   INDEX_TO_DAY,
