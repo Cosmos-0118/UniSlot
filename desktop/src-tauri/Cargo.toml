@@ -1,6 +1,6 @@
 [package]
 name = "unislot-desktop"
-version = "1.0.0"
+version = "1.0.1"
 description = "UniSlot Desktop - clash-free evening timetables"
 edition = "2021"
 

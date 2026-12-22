@@ -8,7 +8,7 @@ For user workflows, scheduling rules, and solver internals, see [../docs/getting
 
 ## Installing and updating
 
-Users need nothing beyond 64-bit Windows 10 or 11: the setup carries the app, the solver with its .NET and Visual C++ runtimes, and the offline WebView2 installer.
+Users need nothing beyond 64-bit Windows 10 or 11: the setup carries the app, the solver with its .NET and Visual C++ runtimes, and the WebView2 bootstrapper (a PC that lacks the WebView2 runtime needs internet during setup to download it).
 
 The installed app checks this repository's GitHub releases at start-up and every six hours (also **Check for updates** in the sidebar). It downloads the new `UniSlot_<version>_x64-setup.exe`, verifies the SHA-256 GitHub lists for it, installs it and reopens. To ship an update, raise the version in `tauri.conf.json`, `package.json` and `Cargo.toml`, then push a `v<version>` tag.
 
@@ -33,7 +33,7 @@ npm run app:build     # publishes sidecar + builds release binary and NSIS insta
 
 ### Output artifacts
 
-- **Windows installer (NSIS)**: `src-tauri/target/release/bundle/nsis/UniSlot_1.0.0_x64-setup.exe`
+- **Windows installer (NSIS)**: `src-tauri/target/release/bundle/nsis/UniSlot_1.0.1_x64-setup.exe`
 - **Portable executable**: `src-tauri/target/release/unislot.exe` *(keep `unislot-solver.exe` alongside it)*
 - **Optional MSI bundle**: `npx tauri build --bundles msi` *(requires the Windows "VBScript" optional feature)*
 
