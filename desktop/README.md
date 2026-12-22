@@ -1,29 +1,69 @@
 # UniSlot Desktop
 
-Windows app: Tauri 2 + React, a Rust core, and a self-contained .NET CP-SAT prover.
-Specification: [../docs/WINDOWS-APP-SPEC.md](../docs/WINDOWS-APP-SPEC.md).
+Native Windows desktop application for UniSlot: **Tauri 2 + React 19 + Tailwind CSS 4**, backed by a **Rust** scheduling/workflow core and a self-contained **.NET 10 Google OR-Tools CP-SAT** sidecar prover.
 
-## Build
+For user workflows, scheduling rules, and solver internals, see [../docs/getting-started.md](../docs/getting-started.md) and [../docs/solver-architecture.md](../docs/solver-architecture.md).
 
-Needs Rust (MSVC), .NET 10 SDK, Node and WebView2.
+---
 
-```sh
+## Prerequisites
+
+- **Windows 10 / 11 (x64)** with WebView2 Runtime
+- **Rust** toolchain (`x86_64-pc-windows-msvc`)
+- **.NET 10 SDK** (for building the self-contained `unislot-solver.exe` sidecar)
+- **Node.js 22+**
+
+---
+
+## Develop & build
+
+Run all commands from `desktop/`:
+
+```powershell
 npm install
-npm run app:dev     # publish the solver, then run the app with hot reload
-npm run app:build   # publish the solver, then build the installer
+npm run app:dev       # publishes unislot-solver.exe sidecar, then starts Tauri with hot reload
+npm run app:build     # publishes sidecar + builds release binary and NSIS installer
 ```
 
-Installer: `src-tauri/target/release/bundle/nsis/UniSlot_1.0.0_x64-setup.exe`.
-Without installing: `src-tauri/target/release/unislot.exe` (keep `unislot-solver.exe` beside it).
+### Output artifacts
 
-An MSI (`npx tauri build --bundles msi`) additionally needs the Windows "VBScript" optional feature.
+- **Windows installer (NSIS)**: `src-tauri/target/release/bundle/nsis/UniSlot_1.0.0_x64-setup.exe`
+- **Portable executable**: `src-tauri/target/release/unislot.exe` *(keep `unislot-solver.exe` alongside it)*
+- **Optional MSI bundle**: `npx tauri build --bundles msi` *(requires the Windows "VBScript" optional feature)*
 
-## Test
+---
 
-```sh
-npm run sidecar     # once, and after editing solver-sidecar/
+## Scripts
+
+| Script | Purpose |
+| --- | --- |
+| `npm run dev` | Start Vite frontend dev server only (`http://localhost:1420`) |
+| `npm run build` | Type-check (`tsc --noEmit`) and build frontend assets (`dist/`) |
+| `npm run sidecar` | Publish self-contained .NET 10 CP-SAT sidecar to `src-tauri/binaries/` |
+| `npm run app:dev` | Build sidecar and launch `tauri dev` |
+| `npm run app:build` | Build sidecar and package production installer via `tauri build` |
+| `npm test` | Run Rust unit and integration tests (`cargo test`) |
+
+---
+
+## Testing
+
+```powershell
+npm run sidecar       # required once, and after editing solver-sidecar/
 cargo test --release --manifest-path src-tauri/Cargo.toml -- --nocapture
 ```
 
-`tests/real_data.rs` benchmarks the real college workbook and is skipped when that file is absent
-(`UNISLOT_REAL_SNAPSHOT` overrides the path). It prints aggregate numbers only.
+`tests/real_data.rs` benchmarks against a local real-world snapshot when present (`UNISLOT_REAL_SNAPSHOT` overrides the path) and skips automatically if absent.
+
+---
+
+## Architecture overview
+
+| Directory | Role |
+| --- | --- |
+| `src/` | React 19 UI: Import & Issue Browser, live `SearchNetwork` Solve panel, Timetable, Clashes, Students, Late & Rectify, History timeline, Nomenclature editor, Export modal, 23 themes |
+| `src-tauri/src/domain/` | Core data types (`snapshot.json` v2 parity with CLI), section splitting (`>64` → `≤60`), program nomenclature |
+| `src-tauri/src/excel/` | `.xlsx` ingestion & audit (`calamine`) and formatted workbook exports (`rust_xlsxwriter`) |
+| `src-tauri/src/solver/` | 4-stage pipeline: `kernel.rs` (peeling/components), `anneal.rs` (`rayon` warm-start), `cpsat.rs` (sidecar bridge), `balance.rs` (load smoothing), `audit.rs` (hard-constraint verifier) |
+| `src-tauri/src/workflow/` | Solve, late enrollment, rectify, surgical edits, selective restore, persistent non-destructive version history (`%APPDATA%\in.edu.srmist.unislot\history`) |
+| `solver-sidecar/` | Self-contained .NET 10 C# Google OR-Tools CP-SAT exact prover (`Program.cs`) communicating via stdin/stdout NDJSON |
