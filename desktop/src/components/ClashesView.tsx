@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { DAY_NAMES, type ClashStudent, type WorkspaceView } from '../types'
-import { Badge, DataTable, Empty, Page, SearchBox, Stat, Tabs } from './ui'
+import { Badge, DataTable, Empty, SearchBox, Stat, Tabs } from './ui'
 
 type Tab = 'students' | 'program' | 'day' | 'course'
 
@@ -55,7 +55,7 @@ export function ClashesView({ view }: { view: WorkspaceView }) {
   for (const c of clashes) programs.set(c.program, [...(programs.get(c.program) ?? []), c])
 
   return (
-    <Page title="Clashes" subtitle="Students with two or more courses on the same weekday.">
+    <div className="h-full min-h-0 overflow-auto px-5 py-4">
       <div className="space-y-4">
         <div className="grid grid-cols-3 gap-3">
           <Stat label="Students with a clash" value={view.metrics.red_students} tone={view.metrics.red_students ? 'bad' : 'good'} />
@@ -128,6 +128,6 @@ export function ClashesView({ view }: { view: WorkspaceView }) {
           </>
         )}
       </div>
-    </Page>
+    </div>
   )
 }

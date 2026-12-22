@@ -17,6 +17,9 @@ const MAX_LISTED_ISSUES: usize = 200;
 pub struct Issue {
     pub row: Option<usize>,
     pub category: &'static str,
+    /// The register number or course code concerned; empty for whole-file problems.
+    pub subject: String,
+    pub detail: String,
     pub message: String,
 }
 
@@ -44,16 +47,16 @@ pub struct DataReport {
 }
 
 impl DataReport {
-    fn error(&mut self, row: Option<usize>, category: &'static str, message: String) {
+    fn error(&mut self, row: Option<usize>, category: &'static str, subject: &str, detail: String, message: String) {
         self.error_count += 1;
         if self.errors.len() < MAX_LISTED_ISSUES {
-            self.errors.push(Issue { row, category, message });
+            self.errors.push(Issue { row, category, subject: subject.into(), detail, message });
         }
     }
-    fn warn(&mut self, row: Option<usize>, category: &'static str, message: String) {
+    fn warn(&mut self, row: Option<usize>, category: &'static str, subject: &str, detail: String, message: String) {
         self.warning_count += 1;
         if self.warnings.len() < MAX_LISTED_ISSUES {
-            self.warnings.push(Issue { row, category, message });
+            self.warnings.push(Issue { row, category, subject: subject.into(), detail, message });
         }
     }
     /// The blocking problems as one human-readable message.
@@ -333,20 +336,23 @@ pub fn parse_rows(sheet: &[Vec<String>], first_row: usize) -> (Vec<EnrollmentRow
     let mut report = DataReport::default();
     let mut rows: Vec<EnrollmentRow> = Vec::new();
     if sheet.is_empty() {
-        report.error(None, "file", "The workbook is empty.".into());
+        let message = "The workbook is empty.";
+        report.error(None, "file", "", message.into(), message.into());
         return (rows, report);
     }
     let header = header_row(sheet);
     let columns = map_columns(&sheet[header]);
     let missing: Vec<&str> = REQUIRED.iter().filter(|(f, _)| !columns.contains_key(f)).map(|(_, l)| *l).collect();
     if !missing.is_empty() {
-        report.error(None, "columns", format!("Missing required column(s): {}.", missing.join(", ")));
+        let fields = missing.join(", ");
+        let message = format!("Missing required column(s): {fields}.");
+        report.error(None, "columns", "", fields, message);
         return (rows, report);
     }
 
     let mut seen: HashSet<(String, String)> = HashSet::new();
-    let mut names: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let mut titles: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut names: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    let mut titles: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
     let mut faculty: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
 
     for (offset, cells) in sheet.iter().enumerate().skip(header + 1) {
@@ -373,12 +379,15 @@ pub fn parse_rows(sheet: &[Vec<String>], first_row: usize) -> (Vec<EnrollmentRow
         let values = [&row.program, &row.register_number, &row.student_name, &row.course_code, &row.course_title];
         let empty: Vec<&str> = values.iter().zip(REQUIRED).filter(|(v, _)| v.is_empty()).map(|(_, (_, l))| l).collect();
         if !empty.is_empty() {
-            report.error(Some(row_number), "empty", format!("Empty required field(s): {}.", empty.join(", ")));
+            let fields = empty.join(", ");
+            let message = format!("Empty required field(s): {fields}.");
+            report.error(Some(row_number), "empty", &row.register_number, fields, message);
             continue;
         }
 
-        names.entry(row.register_number.clone()).or_default().insert(row.student_name.to_lowercase());
-        titles.entry(row.course_code.clone()).or_default().insert(row.course_title.to_lowercase());
+        // Keyed case-insensitively; the value keeps the spelling for display.
+        names.entry(row.register_number.clone()).or_default().insert(row.student_name.to_lowercase(), row.student_name.clone());
+        titles.entry(row.course_code.clone()).or_default().insert(row.course_title.to_lowercase(), row.course_title.clone());
         if let Some(f) = &row.faculty {
             faculty.entry(row.course_code.clone()).or_default().insert(f.clone());
         }
@@ -386,6 +395,8 @@ pub fn parse_rows(sheet: &[Vec<String>], first_row: usize) -> (Vec<EnrollmentRow
             report.warn(
                 Some(row_number),
                 "duplicate",
+                &row.register_number,
+                row.course_code.clone(),
                 format!("{} is listed twice for {}; the extra row is ignored.", row.register_number, row.course_code),
             );
             continue;
@@ -394,17 +405,21 @@ pub fn parse_rows(sheet: &[Vec<String>], first_row: usize) -> (Vec<EnrollmentRow
     }
 
     for (course, set) in faculty.iter().filter(|(_, s)| s.len() > 1) {
-        let list: Vec<&str> = set.iter().map(String::as_str).collect();
-        report.error(None, "faculty", format!("Course {course} has conflicting faculty: {}.", list.join(", ")));
+        let list = set.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
+        let message = format!("Course {course} has conflicting faculty: {list}.");
+        report.error(None, "faculty", course, list, message);
     }
-    for (register, _) in names.iter().filter(|(_, s)| s.len() > 1) {
-        report.warn(None, "name", format!("Register number {register} appears with different names."));
+    for (register, set) in names.iter().filter(|(_, s)| s.len() > 1) {
+        let list = set.values().map(String::as_str).collect::<Vec<_>>().join(" / ");
+        report.warn(None, "name", register, list, format!("Register number {register} appears with different names."));
     }
-    for (course, _) in titles.iter().filter(|(_, s)| s.len() > 1) {
-        report.warn(None, "title", format!("Course {course} appears with different titles."));
+    for (course, set) in titles.iter().filter(|(_, s)| s.len() > 1) {
+        let list = set.values().map(String::as_str).collect::<Vec<_>>().join(" / ");
+        report.warn(None, "title", course, list, format!("Course {course} appears with different titles."));
     }
     if rows.is_empty() && report.error_count == 0 {
-        report.error(None, "file", "No enrollment rows were found below the header.".into());
+        let message = "No enrollment rows were found below the header.";
+        report.error(None, "file", "", message.into(), message.into());
     }
 
     let (students, courses) = domain::sections::canonical(&rows);
@@ -413,13 +428,15 @@ pub fn parse_rows(sheet: &[Vec<String>], first_row: usize) -> (Vec<EnrollmentRow
         .filter(|s| s.enrolled_courses.len() > MON_FRI.count_ones() as usize)
         .collect();
     for student in &over {
+        let count = student.enrolled_courses.len();
         report.warn(
             None,
             "overload",
+            &student.register_number,
+            format!("{count} courses"),
             format!(
-                "{} is enrolled in {} courses, so a clash is certain on a Monday-Friday timetable.",
-                student.register_number,
-                student.enrolled_courses.len()
+                "{} is enrolled in {count} courses, so a clash is certain on a Monday-Friday timetable.",
+                student.register_number
             ),
         );
     }

@@ -5,6 +5,8 @@ export const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'
 export interface Issue {
   row: number | null
   category: string
+  subject: string
+  detail: string
   message: string
 }
 
@@ -143,6 +145,7 @@ export interface SolveReport {
 export type Progress =
   | { kind: 'stage'; message: string }
   | { kind: 'kernel'; stats: KernelStats }
+  | { kind: 'graph'; courses: string[]; days: (number | null)[]; edges: [number, number, number][] }
   | { kind: 'phase'; phase: 1 | 2; component: number; components: number; size: number }
   | { kind: 'incumbent'; phase: 1 | 2; component: number; objective: number | null; bound: number; seconds: number }
   | {

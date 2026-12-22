@@ -2,7 +2,7 @@ import { ArrowRightLeft, Trash2, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '../api'
 import { DAY_NAMES, type Solved, type StudentView, type WorkspaceView } from '../types'
-import { Badge, Banner, Button, Card, Empty, field, Modal, Page, SearchBox } from './ui'
+import { Badge, Banner, Button, Card, Empty, field, Modal, SearchBox } from './ui'
 
 const LIMIT = 200
 
@@ -106,19 +106,14 @@ export function StudentsView({ view, busy, onApply, onUndo }: {
   const student = view.students.find((s) => s.register_number === selected)
 
   return (
-    <Page
-      title="Students"
-      subtitle="Look up a student, or correct one registration without re-solving."
-      actions={
-        <Button disabled={busy || view.undo_depth === 0} onClick={onUndo}>
-          <Undo2 size={16} /> Undo
-        </Button>
-      }
-    >
+    <div className="h-full min-h-0 px-5 py-3">
       <div className="grid h-full min-h-0 grid-cols-[minmax(16rem,22rem)_1fr] gap-4">
         <div className="flex min-h-0 flex-col gap-2">
-          <div className="flex">
+          <div className="flex items-center gap-2">
             <SearchBox value={query} onChange={setQuery} placeholder="Register number or name" />
+            <Button size="sm" disabled={busy || view.undo_depth === 0} onClick={onUndo} title="Undo last change">
+              <Undo2 size={14} /> Undo
+            </Button>
           </div>
           <ul className="m-0 min-h-0 flex-1 list-none overflow-auto rounded-lg border border-line bg-surface p-0">
             {matches.slice(0, LIMIT).map((s) => (
@@ -194,6 +189,6 @@ export function StudentsView({ view, busy, onApply, onUndo }: {
           }}
         />
       )}
-    </Page>
+    </div>
   )
 }

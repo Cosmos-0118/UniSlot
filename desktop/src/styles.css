@@ -1,58 +1,10 @@
 @import 'tailwindcss';
 
-/* Fluent-inspired tokens; dark values swap under [data-theme='dark']. */
-:root {
-  color-scheme: light;
-  --app: #f3f4f7;
-  --surface: #ffffff;
-  --raised: #f8f9fb;
-  --line: #e2e5ec;
-  --ink: #171a21;
-  --muted: #5d6576;
-  --accent: #2756c9;
-  --accent-ink: #ffffff;
-  --accent-soft: #e8eefc;
-  --good: #0f7b55;
-  --good-soft: #e3f5ed;
-  --warn: #8a5a00;
-  --warn-soft: #fff3d6;
-  --bad: #b3261e;
-  --bad-soft: #fdebea;
-  --day-0: #eff6ff;
-  --day-1: #f0fdf4;
-  --day-2: #fffbeb;
-  --day-3: #fdf2f8;
-  --day-4: #eef2ff;
-  --day-5: #fef3c7;
-}
-
-:root[data-theme='dark'] {
-  color-scheme: dark;
-  --app: #15171c;
-  --surface: #1d2027;
-  --raised: #242832;
-  --line: #333845;
-  --ink: #eceef3;
-  --muted: #a0a8b8;
-  --accent: #7ba0ff;
-  --accent-ink: #0d1220;
-  --accent-soft: #232f4d;
-  --good: #5fd6a5;
-  --good-soft: #15352a;
-  --warn: #f2c25c;
-  --warn-soft: #3b3017;
-  --bad: #ff8f87;
-  --bad-soft: #43201f;
-  --day-0: #1c2a41;
-  --day-1: #182f26;
-  --day-2: #34301c;
-  --day-3: #35212e;
-  --day-4: #25284a;
-  --day-5: #3a321a;
-}
+/* Colour values come from the active theme (themes.ts), applied before first paint. */
 
 @theme inline {
   --color-app: var(--app);
+  --color-chrome: var(--chrome);
   --color-surface: var(--surface);
   --color-raised: var(--raised);
   --color-line: var(--line);
@@ -92,7 +44,116 @@ summary {
   cursor: pointer;
 }
 
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+/* In the base layer so a component's `outline-none` can override it. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Curved feet that join the selected day tab to the panel below (TimetableView.tsx). */
+.day-tab[aria-pressed='true']::before,
+.day-tab[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: 12px;
+  height: 12px;
+}
+
+.day-tab[aria-pressed='true']::before {
+  right: 100%;
+  background: radial-gradient(circle at 0 0, transparent 11.5px, var(--surface) 12px);
+}
+
+.day-tab[aria-pressed='true']::after {
+  left: 100%;
+  background: radial-gradient(circle at 100% 0, transparent 11.5px, var(--surface) 12px);
+}
+
+/* Colour cue from a hue set in `--h`; mixing with the ink keeps text readable in every theme. */
+.hue {
+  --tone: oklch(0.7 0.15 var(--h));
+  --tone-ink: color-mix(in oklab, var(--tone) 65%, var(--ink));
+  --tone-soft: color-mix(in oklab, var(--tone) 18%, transparent);
+}
+
+/* Title bar wordmark (PixelWordmark.tsx). */
+.wordmark-pixel {
+  fill: var(--pixel);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wordmark-pixel {
+    animation:
+      pixel-drop 0.35s steps(5) backwards,
+      pixel-hop 5s steps(1) infinite;
+  }
+}
+
+@keyframes pixel-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes pixel-hop {
+  0% {
+    transform: translateY(-1px);
+    fill: var(--warn);
+  }
+  3% {
+    transform: none;
+    fill: var(--good);
+  }
+  6% {
+    fill: var(--pixel);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .toast {
+    animation: toast-in 0.22s ease-out;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+/* The result screen draws itself in once (SolvePanel.tsx). */
+@media (prefers-reduced-motion: no-preference) {
+  .result {
+    animation: rise-in 0.35s ease-out;
+  }
+  .ring-arc {
+    animation: ring-draw 0.9s ease-out;
+  }
+  .day-bar {
+    animation: bar-grow 0.7s ease-out;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes ring-draw {
+  from {
+    stroke-dasharray: 0 100;
+  }
+}
+
+@keyframes bar-grow {
+  from {
+    height: 0;
+  }
 }

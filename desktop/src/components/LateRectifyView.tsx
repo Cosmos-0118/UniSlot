@@ -2,7 +2,7 @@ import { FileSpreadsheet, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 import type { ChangePreview, LatePreview, OnFull, Preview, WorkspaceView } from '../types'
 import { DataAudit } from './ImportView'
-import { Banner, Button, Card, Page, Stat, Tabs } from './ui'
+import { Banner, Button, Card, Stat, Tabs } from './ui'
 
 export type ChangeMode = 'late' | 'rectify'
 
@@ -31,24 +31,21 @@ export function LateRectifyView({ view, mode, pending, busy, onMode, onChoose, o
   const current = pending?.mode === mode ? pending : null
 
   return (
-    <Page
-      title="Late & Rectify"
-      subtitle="Bring in changes after the timetable has been published."
-      actions={
-        <Button disabled={busy || view.undo_depth === 0} onClick={onUndo}>
-          <Undo2 size={16} /> Undo
-        </Button>
-      }
-    >
+    <div className="h-full min-h-0 overflow-auto px-5 py-4">
       <div className="space-y-4">
-        <Tabs
-          value={mode}
-          onChange={onMode}
-          options={[
-            { id: 'late', label: 'Late enrollment' },
-            { id: 'rectify', label: 'Rectification' },
-          ]}
-        />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Tabs
+            value={mode}
+            onChange={onMode}
+            options={[
+              { id: 'late', label: 'Late enrollment' },
+              { id: 'rectify', label: 'Rectification' },
+            ]}
+          />
+          <Button size="sm" disabled={busy || view.undo_depth === 0} onClick={onUndo}>
+            <Undo2 size={14} /> Undo
+          </Button>
+        </div>
         <Card className="flex flex-col items-start gap-3">
           <p className="m-0">
             {mode === 'late'
@@ -138,6 +135,6 @@ export function LateRectifyView({ view, mode, pending, busy, onMode, onChoose, o
           </Card>
         )}
       </div>
-    </Page>
+    </div>
   )
 }
