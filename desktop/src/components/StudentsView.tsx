@@ -1,10 +1,17 @@
 import { ArrowRightLeft, Trash2, Undo2 } from 'lucide-react'
-import { useState } from 'react'
+import { useDeferredValue, useMemo, useState } from 'react'
 import { api } from '../api'
-import { DAY_NAMES, type Solved, type StudentView, type WorkspaceView } from '../types'
-import { Badge, Banner, Button, Card, Empty, field, Modal, SearchBox } from './ui'
+import { type Solved, type StudentView, type WorkspaceView } from '../types'
+import { DisciplineIcon } from './discipline'
+import { Dropdown } from './Dropdown'
+import { head, row, Week } from './list'
+import { StudentPopup } from './StudentPopup'
+import { Banner, Button, Empty, field, Modal, SearchBox } from './ui'
 
-const LIMIT = 200
+const PAGE = 200
+const columns = 'grid-cols-[minmax(0,1fr)_minmax(0,16rem)_10.5rem_minmax(0,1fr)]'
+
+type Status = 'all' | 'clash' | 'free'
 
 type Edit = { kind: 'fix' | 'drop'; code: string }
 
@@ -97,86 +104,122 @@ export function StudentsView({ view, busy, onApply, onUndo }: {
   onUndo: () => void
 }) {
   const [query, setQuery] = useState('')
+  const [program, setProgram] = useState('')
+  const [status, setStatus] = useState<Status>('all')
+  const [limit, setLimit] = useState(PAGE)
   const [selected, setSelected] = useState('')
   const [edit, setEdit] = useState<Edit | null>(null)
-  const q = query.trim().toLowerCase()
-  const matches = view.students.filter(
-    (s) => !q || `${s.register_number} ${s.name} ${s.program}`.toLowerCase().includes(q),
+  const q = useDeferredValue(query.trim().toLowerCase())
+
+  const weekLength = view.saturday_open ? 6 : 5
+  const programs = useMemo(() => [...new Set(view.students.map((s) => s.program))].sort(), [view.students])
+  // Search and programme narrow the list; the status buttons then count what is left.
+  const found = useMemo(
+    () =>
+      view.students.filter(
+        (s) =>
+          (!program || s.program === program) &&
+          (!q ||
+            `${s.register_number} ${s.name} ${s.program} ${s.courses.map((c) => c.code).join(' ')}`.toLowerCase().includes(q)),
+      ),
+    [view.students, program, q],
   )
+  const clashing = found.filter((s) => s.red).length
+  const matches = found.filter((s) => status === 'all' || s.red === (status === 'clash'))
   const student = view.students.find((s) => s.register_number === selected)
 
   return (
-    <div className="h-full min-h-0 px-5 py-3">
-      <div className="grid h-full min-h-0 grid-cols-[minmax(16rem,22rem)_1fr] gap-4">
-        <div className="flex min-h-0 flex-col gap-2">
-          <div className="flex items-center gap-2">
-            <SearchBox value={query} onChange={setQuery} placeholder="Register number or name" />
-            <Button size="sm" disabled={busy || view.undo_depth === 0} onClick={onUndo} title="Undo last change">
-              <Undo2 size={14} /> Undo
-            </Button>
+    <div className="flex h-full min-h-0 flex-col px-5 pt-3 pb-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-80">
+          <SearchBox value={query} onChange={setQuery} placeholder="Search name, register number or course" />
+        </div>
+        <Dropdown
+          label="Clash status"
+          value={status}
+          onChange={setStatus}
+          options={[
+            { value: 'all', label: 'All students', count: found.length },
+            { value: 'clash', label: 'With a clash', count: clashing, tone: 15 },
+            { value: 'free', label: 'Clash-free', count: found.length - clashing, tone: 150 },
+          ]}
+        />
+        <Dropdown label="Program" value={program} options={[{ value: '', label: 'All programs' }, ...programs.map((p) => ({ value: p, label: p }))]} onChange={setProgram} />
+        <Button size="sm" className="ml-auto" disabled={busy || view.undo_depth === 0} onClick={onUndo} title="Undo last change">
+          <Undo2 size={14} /> Undo
+        </Button>
+      </div>
+
+      <div className="h-2" />
+
+      {matches.length === 0 ? (
+        <div className="pt-4">
+          <Empty title="No student matches">Try a different search or filter.</Empty>
+        </div>
+      ) : (
+        <>
+          <div className={`${head} ${columns}`}>
+            <span>Student</span>
+            <span>Program</span>
+            <span>Week</span>
+            <span>Courses</span>
           </div>
-          <ul className="m-0 min-h-0 flex-1 list-none overflow-auto rounded-lg border border-line bg-surface p-0">
-            {matches.slice(0, LIMIT).map((s) => (
+          <ul className="m-0 min-h-0 flex-1 list-none overflow-y-auto p-0">
+            {matches.slice(0, limit).map((s) => (
               <li key={s.register_number}>
-                <button
-                  type="button"
-                  className={`flex w-full items-center justify-between gap-2 border-b border-line px-3 py-2 text-left hover:bg-raised ${
-                    s.register_number === selected ? 'bg-accent-soft' : ''
-                  }`}
-                  onClick={() => setSelected(s.register_number)}
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium">{s.name}</span>
-                    <span className="block text-xs text-muted tabular-nums">{s.register_number}</span>
+                <button type="button" onClick={() => setSelected(s.register_number)} className={`${row} ${columns}`}>
+                  <span className="flex min-w-0 items-baseline gap-3">
+                    <span className="truncate font-semibold">{s.name}</span>
+                    <span className="shrink-0 text-xs text-muted tabular-nums">{s.register_number}</span>
                   </span>
-                  {s.red && <Badge tone="bad">Clash</Badge>}
+                  <span className="flex min-w-0 items-center gap-2" title={s.program}>
+                    <DisciplineIcon program={s.program} />
+                    <span className="truncate">{s.program}</span>
+                  </span>
+                  <Week
+                    length={weekLength}
+                    clash={new Set(s.courses.flatMap((c) => (c.clash ? (c.day ?? []) : [])))}
+                    busy={new Set(s.courses.flatMap((c) => c.day ?? []))}
+                  />
+                  <span className="truncate text-xs tabular-nums">
+                    {s.courses.map((c) => (
+                      <span key={c.code} className={`mr-3 ${c.clash ? 'font-semibold text-bad' : 'text-muted'}`}>
+                        {c.code}
+                      </span>
+                    ))}
+                  </span>
                 </button>
               </li>
             ))}
-            {matches.length > LIMIT && (
-              <li className="px-3 py-2 text-muted">{matches.length - LIMIT} more. Type to narrow the list.</li>
+            {matches.length > limit && (
+              <li className="flex justify-center py-3">
+                <Button size="sm" onClick={() => setLimit(limit + PAGE)}>
+                  Show more ({matches.length - limit} left)
+                </Button>
+              </li>
             )}
-            {matches.length === 0 && <li className="px-3 py-2 text-muted">No student matches.</li>}
           </ul>
-        </div>
-        <div className="min-h-0 overflow-auto">
-          {!student ? (
-            <Empty title="Choose a student" />
-          ) : (
-            <Card>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="m-0 text-lg font-semibold">{student.name}</h2>
-                  <div className="text-muted">
-                    {student.register_number} · {student.program}
-                    {student.email && ` · ${student.email}`}
-                  </div>
-                </div>
-                <Badge tone={student.red ? 'bad' : 'good'}>{student.red ? 'Has a clash' : 'Clash-free'}</Badge>
-              </div>
-              <ul className="mt-4 list-none space-y-2 p-0">
-                {[...student.courses]
-                  .sort((a, b) => (a.day ?? 9) - (b.day ?? 9))
-                  .map((c) => (
-                    <li key={c.code} className={`flex flex-wrap items-center gap-3 rounded-md border border-line p-3 ${c.clash ? 'bg-bad-soft' : ''}`}>
-                      <span className="w-24 font-semibold">{c.day === null ? '—' : DAY_NAMES[c.day]}</span>
-                      <span className="min-w-48 flex-1">
-                        <span className="font-semibold">{c.code}</span> {c.title}
-                        <span className="block text-xs text-muted">{c.section_id || 'No seat assigned'}</span>
-                      </span>
-                      <Button disabled={busy} onClick={() => setEdit({ kind: 'fix', code: c.code })}>
-                        <ArrowRightLeft size={14} /> Fix course
-                      </Button>
-                      <Button variant="danger" disabled={busy} onClick={() => setEdit({ kind: 'drop', code: c.code })}>
-                        <Trash2 size={14} /> Drop
-                      </Button>
-                    </li>
-                  ))}
-              </ul>
-            </Card>
+        </>
+      )}
+
+      {/* The edit dialog takes the popup's place, and the popup returns when it closes. */}
+      {student && !edit && (
+        <StudentPopup
+          student={student}
+          courses={student.courses}
+          onClose={() => setSelected('')}
+          actions={(c) => (
+            <span className="flex shrink-0 gap-1">
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setEdit({ kind: 'fix', code: c.code })}>
+                <ArrowRightLeft size={13} /> Change
+              </Button>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setEdit({ kind: 'drop', code: c.code })}>
+                <Trash2 size={13} /> Drop
+              </Button>
+            </span>
           )}
-        </div>
-      </div>
+        />
+      )}
       {edit && student && (
         <EditDialog
           view={view}

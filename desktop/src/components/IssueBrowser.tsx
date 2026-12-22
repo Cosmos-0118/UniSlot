@@ -1,6 +1,7 @@
 import { AlertTriangle, XCircle } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import type { DataReport } from '../types'
+import { Dropdown } from './Dropdown'
 import { SearchBox } from './ui'
 /** How each audit category is introduced; the keys are set in excel/reader.rs. */
 const KINDS: Record<string, { title: string; help: string; subject?: string; detail: string }> = {
@@ -41,61 +42,61 @@ export function IssueBrowser({ report, className = '', action }: { report: DataR
 
   return (
     <div className={`flex min-h-0 flex-col ${className}`}>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b border-line">
-        <div className="flex flex-wrap gap-x-5" role="group" aria-label="Filter by issue type">
-          {[{ id: '', title: 'All issues', count: all.length }, ...types].map((type) => (
-            <button
-              key={type.id}
-              type="button"
-              aria-pressed={active === type.id}
-              onClick={() => setFilter(type.id)}
-              className={`-mb-px border-b-2 py-2.5 text-[13px] font-medium ${
-                active === type.id ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'
-              }`}
-            >
-              {type.title} <span className="ml-1 tabular-nums text-muted">{type.count}</span>
-            </button>
-          ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex w-80">
+          <SearchBox value={query} onChange={setQuery} placeholder="Search issues" />
         </div>
-        <div className="flex items-center gap-2 py-1.5">
-          <div className="flex w-64">
-            <SearchBox value={query} onChange={setQuery} placeholder="Search issues" />
-          </div>
-          {action}
+        <div className="mr-auto">
+          <Dropdown
+            label="Issue type"
+            value={active}
+            onChange={setFilter}
+            options={[
+              { value: '', label: 'All issues', count: all.length },
+              ...types.map((type) => ({
+                value: type.id,
+                label: type.title,
+                count: type.count,
+                tone: report.errors.some((e) => e.category === type.id) ? 15 : 70,
+                tip: KINDS[type.id]?.help,
+              })),
+            ]}
+          />
         </div>
+        {action}
       </div>
-      {active && <p className="m-0 pt-3 text-muted">{KINDS[active]?.help}</p>}
+      <div className="h-2" />
 
       <div className="min-h-0 flex-1 overflow-auto">
-        <table className="w-full border-collapse text-left">
-          <thead className="sticky top-0 whitespace-nowrap bg-app text-xs text-muted">
+        <table className="w-full table-fixed border-collapse text-left">
+          <thead className="sticky top-0 whitespace-nowrap bg-app text-xs text-muted shadow-[0_1px_0_var(--line)]">
             <tr>
-              {!active && <th className="py-2.5 pr-6 font-semibold">Issue</th>}
-              {hasRows && <th className="py-2.5 pr-6 font-semibold">Excel row</th>}
-              <th className="py-2.5 pr-6 font-semibold">{(active && KINDS[active]?.subject) || 'Student or course'}</th>
-              <th className="w-full py-2.5 font-semibold">{(active && KINDS[active]?.detail) || 'Details'}</th>
+              {!active && <th className="w-1/4 px-3 py-2.5 font-semibold">Issue</th>}
+              {hasRows && <th className="w-28 px-3 py-2.5 font-semibold">Excel row</th>}
+              <th className="w-1/4 px-3 py-2.5 font-semibold">{(active && KINDS[active]?.subject) || 'Student or course'}</th>
+              <th className="px-3 py-2.5 font-semibold">{(active && KINDS[active]?.detail) || 'Details'}</th>
             </tr>
           </thead>
           <tbody>
             {shown.map(({ issue, blocking }, i) => (
-              <tr key={i} className="border-t border-line align-top hover:bg-raised">
+              <tr key={i} className="h-11 hover:bg-raised">
                 {!active && (
-                  <td className="whitespace-nowrap py-2 pr-6">
+                  <td className="px-3">
                     <span className="flex items-center gap-2">
-                      {blocking ? <XCircle size={15} className="text-bad" /> : <AlertTriangle size={15} className="text-warn" />}
-                      {KINDS[issue.category]?.title ?? issue.category}
+                      {blocking ? <XCircle size={15} className="shrink-0 text-bad" /> : <AlertTriangle size={15} className="shrink-0 text-warn" />}
+                      <span className="truncate">{KINDS[issue.category]?.title ?? issue.category}</span>
                     </span>
                   </td>
                 )}
-                {hasRows && <td className="py-2 pr-6 tabular-nums text-muted">{issue.row ?? '—'}</td>}
-                <td className="whitespace-nowrap py-2 pr-6 tabular-nums">{issue.subject || '—'}</td>
-                <td className="py-2">{issue.detail}</td>
+                {hasRows && <td className="px-3 tabular-nums text-muted">{issue.row ?? '—'}</td>}
+                <td className="truncate px-3 tabular-nums" title={issue.subject}>{issue.subject || '—'}</td>
+                <td className="px-3 py-2">{issue.detail}</td>
               </tr>
             ))}
           </tbody>
         </table>
         {!shown.length && <p className="m-0 py-6 text-center text-muted">Nothing matches “{query}”.</p>}
-        {hidden > 0 && <p className="m-0 py-2 text-muted">{hidden} more are not listed. Fix these and import again.</p>}
+        {hidden > 0 && <p className="m-0 px-3 py-2 text-muted">{hidden} more are not listed. Fix these and import again.</p>}
       </div>
     </div>
   )

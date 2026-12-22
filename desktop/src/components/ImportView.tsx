@@ -1,20 +1,7 @@
 import { CheckCircle2, FileSpreadsheet, FolderOpen } from 'lucide-react'
 import type { DataReport } from '../types'
 import { IssueBrowser } from './IssueBrowser'
-import { Banner, Button } from './ui'
-
-/** Compact audit for screens that only need it when a workbook is rejected. */
-export function DataAudit({ report }: { report: DataReport }) {
-  return (
-    <div className="space-y-3">
-      <Banner tone="bad">
-        <strong>{report.file_name} cannot be used yet.</strong> Fix the problems below in Excel, save, and choose the
-        file again.
-      </Banner>
-      <IssueBrowser report={report} className="h-96" />
-    </div>
-  )
-}
+import { Button } from './ui'
 
 export function ImportView({ report, busy, dragging, onChooseWorkbook, onOpenFolder, onContinue }: {
   report: DataReport | null
@@ -67,7 +54,7 @@ export function ImportView({ report, busy, dragging, onChooseWorkbook, onOpenFol
       )}
 
       {report.error_count + report.warning_count > 0 ? (
-        <IssueBrowser report={report} className="flex-1 px-5 pt-1 pb-4" action={continueButton} />
+        <IssueBrowser report={report} className="flex-1 px-5 pt-3 pb-4" action={continueButton} />
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
           <CheckCircle2 size={36} className="text-good" />

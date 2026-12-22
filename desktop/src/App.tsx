@@ -290,6 +290,9 @@ export default function App() {
                 mode={changeMode}
                 pending={pending}
                 busy={busy}
+                dragging={dragging}
+                onCancel={() => setPending(null)}
+                onShowTimetable={() => setScreen('timetable')}
                 onMode={(m) => {
                   setChangeMode(m)
                   setPending(null)

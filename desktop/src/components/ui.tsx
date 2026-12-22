@@ -32,9 +32,6 @@ export function Button({
     />
   )
 }
-export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-lg border border-line bg-surface p-5 ${className}`}>{children}</section>
-}
 
 export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
   return (
@@ -44,16 +41,6 @@ export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: R
   )
 }
 
-export function Stat({ label, value, tone, hint }: { label: string; value: ReactNode; tone?: Tone; hint?: ReactNode }) {
-  const colour = tone === 'bad' ? 'text-bad' : tone === 'good' ? 'text-good' : tone === 'warn' ? 'text-warn' : 'text-ink'
-  return (
-    <div className="rounded-lg border border-line bg-surface px-4 py-3">
-      <div className="text-xs text-muted">{label}</div>
-      <div className={`text-2xl font-semibold tabular-nums ${colour}`}>{value}</div>
-      {hint && <div className="mt-1 text-xs text-muted">{hint}</div>}
-    </div>
-  )
-}
 
 export function Banner({ tone, children }: { tone: Tone; children: ReactNode }) {
   return <div className={`rounded-md border px-4 py-3 ${tones[tone]}`}>{children}</div>
@@ -78,7 +65,7 @@ export function SearchBox({ value, onChange, placeholder, className = '' }: {
 }) {
   const input = useRef<HTMLInputElement>(null)
   return (
-    <label className={`group flex min-w-0 flex-1 cursor-text items-center gap-2 rounded-lg border border-line bg-surface py-1 pr-1.5 pl-2.5 transition-[border-color,box-shadow] hover:border-muted focus-within:border-accent focus-within:ring-3 focus-within:ring-accent-soft ${className}`}>
+    <label className={`group flex h-9 min-w-0 flex-1 cursor-text items-center gap-2 rounded-lg border border-line bg-surface py-1 pr-1.5 pl-2.5 transition-[border-color,box-shadow] hover:border-muted focus-within:border-accent focus-within:ring-3 focus-within:ring-accent-soft ${className}`}>
       <Search size={14} className="shrink-0 text-muted group-focus-within:text-accent" />
       {/* The wrapper carries the focus ring, so the input draws none of its own. */}
       <input
@@ -105,28 +92,6 @@ export function SearchBox({ value, onChange, placeholder, className = '' }: {
   )
 }
 
-export function Tabs<T extends string>({ value, onChange, options }: {
-  value: T
-  onChange: (v: T) => void
-  options: { id: T; label: string }[]
-}) {
-  return (
-    <div className="inline-flex flex-wrap rounded-md border border-line bg-raised p-0.5" role="tablist">
-      {options.map((o) => (
-        <button
-          key={o.id}
-          type="button"
-          role="tab"
-          aria-selected={value === o.id}
-          className={`rounded px-3 py-1.5 font-medium ${value === o.id ? 'bg-surface text-ink shadow-sm' : 'text-muted'}`}
-          onClick={() => onChange(o.id)}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  )
-}
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
@@ -145,35 +110,6 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
         </div>
         <div className="overflow-auto p-5">{children}</div>
       </div>
-    </div>
-  )
-}
-
-export function DataTable({ headers, rows }: { headers: string[]; rows: { key: string; cells: ReactNode[] }[] }) {
-  return (
-    <div className="overflow-auto rounded-lg border border-line bg-surface">
-      <table className="w-full border-collapse text-left">
-        <thead className="bg-raised text-xs text-muted">
-          <tr>
-            {headers.map((h) => (
-              <th key={h} className="px-3 py-2 font-semibold">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.key} className="border-t border-line align-top">
-              {r.cells.map((c, i) => (
-                <td key={i} className="px-3 py-2">
-                  {c}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   )
 }

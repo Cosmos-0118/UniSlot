@@ -97,8 +97,10 @@ export interface RunLogEntry {
   seq: number
   at: string
   mode: string
+  red_before: number
   red_after: number
   registrations_added: number
+  sections_created: string[]
   notes: string[]
 }
 

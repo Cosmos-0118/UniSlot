@@ -1,72 +1,14 @@
-import { CalendarDays, Check, ChevronDown, ChevronUp } from 'lucide-react'
-import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { CalendarDays, ChevronDown, ChevronUp } from 'lucide-react'
+import { Fragment, useDeferredValue, useMemo, useState } from 'react'
 import { DAY_NAMES, type ScheduleRow, type WorkspaceView } from '../types'
-import { DisciplineIcon, hue } from './discipline'
+import { Dropdown } from './Dropdown'
+import { DAY_HUES, DisciplineIcon, hue } from './discipline'
 import { SectionPopup } from './SectionPopup'
 import { Empty, SearchBox } from './ui'
 
 type Sort = { by: 'students' | 'course'; asc: boolean }
 
 const programsOf = (row: ScheduleRow) => row.programs.split(', ').filter(Boolean)
-
-// Hues for the `.hue` class in styles.css, one per day.
-const DAY_HUES = [255, 150, 310, 70, 205, 15]
-
-function ProgramMenu({ value, options, onChange }: {
-  value: string
-  options: string[]
-  onChange: (v: string) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const outside = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const escape = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    document.addEventListener('pointerdown', outside)
-    document.addEventListener('keydown', escape)
-    return () => {
-      document.removeEventListener('pointerdown', outside)
-      document.removeEventListener('keydown', escape)
-    }
-  }, [open])
-
-  return (
-    <div ref={root} className="relative">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className={`flex w-56 items-center justify-between gap-2 rounded-lg border bg-surface py-1 pr-2.5 pl-3 text-[13px] transition-colors ${value ? 'border-accent text-accent' : 'border-line text-ink hover:border-muted'}`}
-      >
-        <span className="truncate leading-5">{value || 'All programs'}</span>
-        <ChevronDown size={14} className="shrink-0 text-muted" />
-      </button>
-      {open && (
-        <ul className="absolute top-full left-0 z-20 m-0 mt-1.5 max-h-80 w-64 list-none overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-2xl">
-          {['', ...options].map((option) => (
-            <li key={option}>
-              <button
-                type="button"
-                onClick={() => {
-                  onChange(option)
-                  setOpen(false)
-                }}
-                className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-raised"
-              >
-                <span className="truncate">{option || 'All programs'}</span>
-                {option === value && <Check size={15} className="shrink-0 text-accent" />}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
-}
 
 export function TimetableView({ view }: { view: WorkspaceView }) {
   const [query, setQuery] = useState('')
@@ -104,9 +46,9 @@ export function TimetableView({ view }: { view: WorkspaceView }) {
       })
   }, [matches, day, sort])
 
-  const tabs = [
-    ...days.map(({ name, day }) => ({ name, value: day as number | null, count: matches.filter((r) => r.day === day).length })),
-    { name: 'All week', value: null, count: matches.length },
+  const dayOptions = [
+    ...days.map(({ name, day }) => ({ value: day as number | null, label: name, count: matches.filter((r) => r.day === day).length, tone: DAY_HUES[day] })),
+    { value: null, label: 'All week', count: matches.length },
   ]
   const columns = 'grid-cols-[7.5rem_minmax(0,1fr)_minmax(0,16rem)_7rem]'
 
@@ -123,38 +65,17 @@ export function TimetableView({ view }: { view: WorkspaceView }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col px-5 pt-3 pb-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex w-80">
-            <SearchBox value={query} onChange={setQuery} placeholder="Search course, title or faculty" />
-          </div>
-          <ProgramMenu value={program} options={programs} onChange={setProgram} />
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-80">
+          <SearchBox value={query} onChange={setQuery} placeholder="Search course, title or faculty" />
         </div>
-        <span className="text-xs text-muted tabular-nums">
-          {rows.length.toLocaleString()} section{rows.length === 1 ? '' : 's'}
-        </span>
+        <Dropdown label="Day" value={day} options={dayOptions} onChange={setDay} />
+        <Dropdown label="Program" value={program} options={[{ value: '', label: 'All programs' }, ...programs.map((p) => ({ value: p, label: p }))]} onChange={setProgram} />
       </div>
 
-      <div className="mt-2.5 flex gap-1 px-4">
-        {tabs.map((tab) => (
-          <button
-            key={tab.name}
-            type="button"
-            aria-pressed={day === tab.value}
-            onClick={() => setDay(tab.value)}
-            style={hue(tab.value === null ? 0 : DAY_HUES[tab.value])}
-            className={`day-tab hue relative flex min-w-0 flex-1 items-center justify-center gap-2 rounded-t-xl px-3 py-2.5 transition-colors ${day === tab.value ? 'bg-surface text-ink' : 'text-muted hover:bg-raised hover:text-ink'}`}
-          >
-            {day === tab.value && (
-              <span className={`absolute inset-x-4 top-0 h-[3px] rounded-b-full ${tab.value === null ? 'bg-accent' : 'bg-(--tone)'}`} />
-            )}
-            <span className="truncate font-semibold">{tab.name}</span>
-            <span className={`text-xs font-semibold tabular-nums ${tab.value === null ? '' : 'text-(--tone-ink)'}`}>{tab.count}</span>
-          </button>
-        ))}
-      </div>
+      <div className="h-2" />
 
-      <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-surface">
+      <section className="flex min-h-0 flex-1 flex-col">
         {rows.length === 0 ? (
           <div className="p-6">
             <Empty title="No section matches">
@@ -163,13 +84,13 @@ export function TimetableView({ view }: { view: WorkspaceView }) {
           </div>
         ) : (
           <>
-            <div className={`grid gap-4 border-b border-line px-5 py-2.5 text-xs font-semibold text-muted ${columns}`}>
+            <div className={`grid gap-4 border-b border-line px-3 py-2.5 text-xs font-semibold text-muted ${columns}`}>
               {heading('course', 'Course')}
               <span>Title</span>
               <span>Program</span>
               {heading('students', 'Students', 'justify-end')}
             </div>
-            <ul key={day ?? 'week'} className="m-0 min-h-0 flex-1 list-none overflow-y-auto px-2 pb-2">
+            <ul key={day ?? 'week'} className="m-0 min-h-0 flex-1 list-none overflow-y-auto p-0">
               {rows.map((r, index) => {
                 const names = programsOf(r)
                 const shown = program || names[0]
@@ -178,7 +99,7 @@ export function TimetableView({ view }: { view: WorkspaceView }) {
                 return (
                   <Fragment key={r.section_id}>
                     {day === null && r.day !== rows[index - 1]?.day && (
-                      <li style={hue(DAY_HUES[r.day])} className="hue sticky top-0 z-10 bg-surface pt-2">
+                      <li style={hue(DAY_HUES[r.day])} className="hue sticky top-0 z-10 bg-app pt-2">
                         <div className="flex h-9 items-center gap-2 rounded-lg bg-(--tone-soft) px-3 font-semibold text-(--tone-ink)">
                           <CalendarDays size={15} />
                           {DAY_NAMES[r.day]}

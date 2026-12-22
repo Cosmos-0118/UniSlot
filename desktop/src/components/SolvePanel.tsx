@@ -1,6 +1,6 @@
-import { ArrowRight, CalendarDays, CheckCircle2, Download, FileInput, Loader2, Play, ShieldCheck, Square, TriangleAlert, type LucideIcon } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
-import { DAY_NAMES, type DataReport, type Progress, type Settings, type SolveReport, type WorkspaceView } from '../types'
+import { CalendarDays, CheckCircle2, Download, FileInput, Loader2, Play, ShieldCheck, Square, TriangleAlert } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { type DataReport, type Progress, type Settings, type SolveReport, type WorkspaceView } from '../types'
 import { SearchNetwork, type SearchGraph } from './SearchNetwork'
 import { Banner, Button, field } from './ui'
 
@@ -93,68 +93,79 @@ function PhaseRow({ title, state, running, offset = 0 }: {
   )
 }
 
-/** Share of students in each outcome, drawn as a ring with the clash-free share in the middle. */
-function Ring({ parts, percent }: { parts: { value: number; stroke: string }[]; percent: string }) {
-  const total = Math.max(1, parts.reduce((sum, p) => sum + p.value, 0))
-  let start = 0
+// Results already revealed, so revisiting the screen stays still.
+const revealed = new WeakSet<WorkspaceView>()
+
+const SWEEP_MS = 1400
+
+/** The clash-free share. When first revealed it sweeps round with the number, then ripples once. */
+function Ring({ percent, animate }: { percent: number; animate: boolean }) {
+  const moving = animate && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  const [shown, setShown] = useState(moving ? 0 : percent)
+
+  useEffect(() => {
+    if (!moving) return setShown(percent)
+    const started = performance.now()
+    let frame = requestAnimationFrame(function step(now) {
+      const t = Math.min(1, Math.max(0, now - started) / SWEEP_MS)
+      // Eases in and out, so the sweep gathers pace and settles.
+      setShown(percent * (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2))
+      if (t < 1) frame = requestAnimationFrame(step)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [percent, moving])
+
+  const tip = (shown / 100) * Math.PI * 2
+
   return (
-    <div className="relative size-48 shrink-0">
-      <svg viewBox="0 0 120 120" aria-hidden className="size-full -rotate-90">
-        <circle cx="60" cy="60" r="52" fill="none" strokeWidth="11" className="stroke-raised" />
-        {parts.map((p) => {
-          const length = (p.value / total) * 100
-          const offset = -start
-          start += length
-          return p.value ? (
-            <circle key={p.stroke} cx="60" cy="60" r="52" fill="none" strokeWidth="11" pathLength={100}
-              strokeDasharray={`${length} ${100 - length}`} strokeDashoffset={offset} className={`ring-arc ${p.stroke}`} />
-          ) : null
-        })}
+    <div className="relative size-60">
+      {moving && [0, 0.22].map((delay) => (
+        <span key={delay} aria-hidden style={{ animationDelay: `${SWEEP_MS / 1000 - 0.1 + delay}s` }}
+          className="ripple absolute inset-2 rounded-full border-2 border-good" />
+      ))}
+      <span aria-hidden className="absolute inset-6 rounded-full bg-good opacity-[0.07] blur-2xl" />
+      <svg viewBox="0 0 120 120" aria-hidden className="relative size-full overflow-visible">
+        <g transform="rotate(-90 60 60)">
+          <circle cx="60" cy="60" r="54" fill="none" strokeWidth="6" className="stroke-raised" />
+          <circle cx="60" cy="60" r="54" fill="none" strokeWidth="6" strokeLinecap="round" pathLength={100}
+            strokeDasharray={`${shown} ${100 - shown}`} className="ring-glow stroke-good" />
+        </g>
+        <circle cx={60 + 54 * Math.sin(tip)} cy={60 - 54 * Math.cos(tip)} r="2" className="ring-glow fill-ink" />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-3xl font-semibold tabular-nums">{percent}%</span>
-        <span className="text-xs text-muted">clash-free</span>
+        <span className="text-5xl font-semibold tracking-tight tabular-nums">
+          {/* Rounded down, so 100% only ever means nobody has a clash. */}
+          {Math.floor(shown * 10) / 10}%
+        </span>
+        <span className="mt-1 text-muted">clash-free</span>
       </div>
     </div>
   )
 }
 
-function NextStep({ icon: Icon, title, hint, onClick }: { icon: LucideIcon; title: string; hint: string; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} className="group flex items-center gap-3 rounded-lg px-3 py-3 text-left hover:bg-raised">
-      <Icon size={22} className="shrink-0 text-accent" />
-      <span className="min-w-0 flex-1">
-        <span className="block font-semibold">{title}</span>
-        <span className="block truncate text-xs text-muted">{hint}</span>
-      </span>
-      <ArrowRight size={16} className="shrink-0 text-muted transition-transform group-hover:translate-x-1 group-hover:text-ink" />
-    </button>
-  )
-}
-
-export function ResultSummary({ view, report, onTimetable, onClashes, onExport }: {
+export function ResultSummary({ view, report, onTimetable, onClashes, onExport, onOptions, onAgain }: {
   view: WorkspaceView
   report: SolveReport | null
   onTimetable: () => void
   onClashes: () => void
   onExport: () => void
+  /** Absent when there is no imported file to solve again. */
+  onOptions?: () => void
+  onAgain?: () => void
 }) {
   const m = view.metrics
   // A run with locked days proves its result relative to them; that bound is not saved with the timetable.
   const proof = report && report.locked_courses > 0 ? report.proof : view.has_proof ? view.proof : null
   const optimal = proof?.red_proven && proof.clash_proven
-  const days = m.day_loads.slice(0, view.saturday_open ? 6 : 5)
-  const busiest = Math.max(1, ...days)
   const clean = m.students - m.red_students
-  // Rounded down, so 100% only ever means nobody has a clash.
-  const percent = (Math.floor((clean / Math.max(1, m.students)) * 1000) / 10).toString()
-  const outcomes = [
-    { label: 'No clash', hint: 'Every course on a different day', value: clean, dot: 'bg-good', stroke: 'stroke-good' },
-    { label: 'Too many courses', hint: 'More courses than days, so unavoidable', value: m.unavoidable_red, dot: 'bg-warn', stroke: 'stroke-warn' },
-    { label: 'Other clashes', hint: 'Some of their courses share a day', value: m.red_students - m.unavoidable_red, dot: 'bg-bad', stroke: 'stroke-bad' },
-  ]
+  const percent = (clean / Math.max(1, m.students)) * 100
+  const [fresh] = useState(() => !revealed.has(view))
+  useEffect(() => void revealed.add(view), [view])
+  const after = (seconds: number) => (fresh ? { animationDelay: `${seconds}s` } : undefined)
+  const enter = fresh ? 'reveal' : ''
+
   return (
-    <section className="result space-y-7">
+    <section className="flex flex-col items-center gap-8 text-center">
       {report?.warning && <Banner tone="warn">The exact prover could not finish. {report.warning}</Banner>}
       {view.hard_violations.length > 0 && (
         <Banner tone="bad">
@@ -162,63 +173,49 @@ export function ResultSummary({ view, report, onTimetable, onClashes, onExport }
         </Banner>
       )}
 
-      <div className="flex flex-wrap items-center gap-x-12 gap-y-6">
-        <Ring parts={outcomes} percent={percent} />
-        <div className="min-w-80 flex-1">
-          <div className="flex items-center gap-2.5">
-            <ShieldCheck size={24} className={`shrink-0 ${optimal ? 'text-good' : 'text-muted'}`} />
-            <h2 className="m-0 text-2xl font-semibold">
-              {optimal ? 'Best possible timetable' : proof ? 'Best timetable found' : 'Timetable loaded'}
-            </h2>
-          </div>
-          <p className="m-0 mt-1 text-muted">
-            {optimal ? 'Proven: no other arrangement has fewer clashes.' : 'There is no proof that this is the best arrangement.'}
-            {report && ` Solved in ${report.seconds.toFixed(1)} s.`}
-            {report && report.locked_courses > 0 && ` ${report.locked_courses} course day(s) were kept as they were.`}
-          </p>
-          <ul className="m-0 mt-4 list-none divide-y divide-line p-0">
-            {outcomes.map((o) => (
-              <li key={o.label} className="flex items-center gap-3 py-2">
-                <span className={`size-2.5 shrink-0 rounded-full ${o.dot}`} />
-                <span className="flex-1">
-                  <span className="font-medium">{o.label}</span>
-                  <span className="ml-2 text-xs text-muted">{o.hint}</span>
-                </span>
-                <span className="text-lg font-semibold tabular-nums">{o.value.toLocaleString()}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+      <Ring percent={percent} animate={fresh} />
+
+      <div className={enter} style={after(0.9)}>
+        <h2 className="m-0 flex items-center justify-center gap-2.5 text-3xl font-semibold">
+          {optimal && <ShieldCheck size={28} className="shrink-0 text-good" />}
+          {optimal ? 'Best possible timetable' : proof ? 'Best timetable found' : 'Timetable loaded'}
+        </h2>
+        <p className="m-0 mt-2 text-base text-muted">
+          {clean.toLocaleString()} of {m.students.toLocaleString()} students have no clash.
+        </p>
+        {report && report.locked_courses > 0 && (
+          <p className="m-0 mt-1 text-xs text-muted">{report.locked_courses} course day(s) were kept as they were.</p>
+        )}
       </div>
 
-      <div className="border-t border-line pt-5">
-        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="m-0 text-base font-semibold">Your week</h3>
-          <span className="text-xs text-muted tabular-nums">
-            {m.sections} sections · {m.courses} courses · {m.clash_weight} course pairs share a day
-          </span>
-        </div>
-        <ul className="m-0 grid list-none grid-flow-col auto-cols-fr gap-4 p-0">
-          {days.map((load, day) => (
-            <li key={day} className="flex flex-col items-center gap-1.5">
-              <span className="font-semibold tabular-nums">{load}</span>
-              <span className="flex h-28 w-full max-w-16 items-end overflow-hidden rounded-md bg-raised">
-                <span className="day-bar block w-full rounded-md bg-accent" style={{ height: `${(load / busiest) * 100}%` }} />
-              </span>
-              <span className="text-muted">{DAY_NAMES[day]}</span>
-            </li>
-          ))}
-        </ul>
+      <div className={`flex flex-wrap justify-center gap-3 ${enter}`} style={after(1.1)}>
+        <Button variant="primary" onClick={onTimetable}>
+          <CalendarDays size={16} /> View timetable
+        </Button>
+        {m.red_students > 0 && (
+          <Button onClick={onClashes}>
+            <TriangleAlert size={16} /> Review {m.red_students.toLocaleString()} clashes
+          </Button>
+        )}
+        <Button onClick={onExport}>
+          <Download size={16} /> Export
+        </Button>
       </div>
 
-      <div className="grid gap-2 border-t border-line pt-4 md:grid-cols-3">
-        <NextStep icon={CalendarDays} title="View timetable" hint="See every section by day" onClick={onTimetable} />
-        <NextStep icon={TriangleAlert} title="Review clashes" hint={`${m.red_students} students affected`} onClick={onClashes} />
-        <NextStep icon={Download} title="Export" hint="Save the files to share" onClick={onExport} />
-      </div>
+      {onAgain && onOptions && (
+        <div className={`flex gap-2 ${enter}`} style={after(1.25)}>
+          <Button variant="ghost" size="sm" onClick={onOptions}>
+            Change options
+          </Button>
+          <Button variant="ghost" size="sm" onClick={onAgain}>
+            <Play size={13} /> Create again
+          </Button>
+        </div>
+      )}
     </section>
   )
 }
+
 function Setting({ title, hint, children }: { title: ReactNode; hint: string; children: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center gap-x-8 gap-y-2 py-4">
@@ -351,19 +348,15 @@ export function SolvePanel({
               </section>
             ) : (
               view && (
-                <div className="space-y-4">
-                  {ready && (
-                    <div className="flex items-center justify-end gap-2">
-                      <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
-                        Change options
-                      </Button>
-                      <Button variant="secondary" size="sm" onClick={create}>
-                        <Play size={13} /> Create again
-                      </Button>
-                    </div>
-                  )}
-                  <ResultSummary view={view} report={report} onTimetable={onShowTimetable} onClashes={onShowClashes} onExport={onExport} />
-                </div>
+                <ResultSummary
+                  view={view}
+                  report={report}
+                  onTimetable={onShowTimetable}
+                  onClashes={onShowClashes}
+                  onExport={onExport}
+                  onOptions={ready ? () => setEditing(true) : undefined}
+                  onAgain={ready ? create : undefined}
+                />
               )
             )}
           </div>

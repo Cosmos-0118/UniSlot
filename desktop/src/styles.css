@@ -52,24 +52,10 @@ summary {
   }
 }
 
-/* Curved feet that join the selected day tab to the panel below (TimetableView.tsx). */
-.day-tab[aria-pressed='true']::before,
-.day-tab[aria-pressed='true']::after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  width: 12px;
-  height: 12px;
-}
-
-.day-tab[aria-pressed='true']::before {
-  right: 100%;
-  background: radial-gradient(circle at 0 0, transparent 11.5px, var(--surface) 12px);
-}
-
-.day-tab[aria-pressed='true']::after {
-  left: 100%;
-  background: radial-gradient(circle at 100% 0, transparent 11.5px, var(--surface) 12px);
+/* Slim, theme-coloured scrollbars in place of the bulky Windows ones. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--muted) 40%, transparent) transparent;
 }
 
 /* Colour cue from a hue set in `--h`; mixing with the ink keeps text readable in every theme. */
@@ -126,16 +112,21 @@ summary {
   }
 }
 
-/* The result screen draws itself in once (SolvePanel.tsx). */
+/* The result screen reveals itself once (SolvePanel.tsx). */
+.ring-glow {
+  filter: drop-shadow(0 0 3px var(--good));
+}
+
+.ripple {
+  opacity: 0;
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .result {
-    animation: rise-in 0.35s ease-out;
+  .ripple {
+    animation: ripple-out 1.1s cubic-bezier(0.2, 0.7, 0.3, 1) both;
   }
-  .ring-arc {
-    animation: ring-draw 0.9s ease-out;
-  }
-  .day-bar {
-    animation: bar-grow 0.7s ease-out;
+  .reveal {
+    animation: rise-in 0.55s cubic-bezier(0.2, 0.7, 0.3, 1) both;
   }
 }
 
@@ -146,14 +137,13 @@ summary {
   }
 }
 
-@keyframes ring-draw {
-  from {
-    stroke-dasharray: 0 100;
+@keyframes ripple-out {
+  0% {
+    opacity: 0.55;
+    transform: scale(1);
   }
-}
-
-@keyframes bar-grow {
-  from {
-    height: 0;
+  100% {
+    opacity: 0;
+    transform: scale(1.4);
   }
 }

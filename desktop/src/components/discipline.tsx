@@ -1,6 +1,9 @@
 import { Bot, Building2, Cog, Cpu, Dna, GraduationCap, HardHat, PenTool, Plane, Zap, type LucideIcon } from 'lucide-react'
 import type { CSSProperties } from 'react'
 
+/** One hue per day, Monday first. */
+export const DAY_HUES = [255, 150, 310, 70, 205, 15]
+
 /** Sets the hue used by the `.hue` class in styles.css. */
 export const hue = (h: number) => ({ '--h': h }) as CSSProperties
 
