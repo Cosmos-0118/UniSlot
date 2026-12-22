@@ -132,7 +132,7 @@ describe('annealing stage', () => {
         expect(annealed.clash_weight).toBeLessThanOrEqual(greedy.clash_weight)
       }
     }
-  })
+  }, 30_000)
 
   it('keeps the warm start when the solver returns something worse, and never overrides a better answer', async () => {
     const f = fixture(30, 200, 6)

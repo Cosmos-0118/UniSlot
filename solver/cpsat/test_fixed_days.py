@@ -338,13 +338,14 @@ def test_small_exhaustive_oracle_matches_red_first_lexicographic_tuple(
 
 
 def test_gap_limited_red_phase_never_claims_nonzero_integer_gap_as_proven() -> None:
+    # Dense two-day max-cut: too hard to prove optimal within the time limit.
     rng = random.Random(5)
-    codes = [f"C{i}" for i in range(30)]
+    codes = [f"C{i}" for i in range(80)]
     conflict_pairs = [
         (codes[i], codes[j])
         for i in range(len(codes))
         for j in range(i + 1, len(codes))
-        if rng.random() < 0.22
+        if rng.random() < 0.3
     ]
     instance = _instance(
         num_weekdays=2,
@@ -365,7 +366,7 @@ def test_gap_limited_red_phase_never_claims_nonzero_integer_gap_as_proven() -> N
         clash_only=False,
         primary_only=True,
         absolute_gap=1000,
-        time_limit=0.15,
+        time_limit=1,
     )
     assert result["red_gap"] is not None and result["red_gap"] > 0
     assert result["proven_optimal"] is False
