@@ -3,6 +3,8 @@
 use super::view::{self, WorkspaceView};
 use crate::domain::{Snapshot, SLOT_MODEL};
 use crate::excel;
+use crate::excel::reader::clean_course_code;
+use std::collections::BTreeSet;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -130,6 +132,29 @@ pub fn export(snapshot: &Snapshot, folder: &Path, files: &[String]) -> Result<Ve
         written.push(path);
     }
     Ok(written)
+}
+
+/// Writes `schedule-filtered.xlsx` holding only the given courses.
+pub fn export_courses(snapshot: &Snapshot, folder: &Path, codes: &[String]) -> Result<PathBuf, String> {
+    let wanted: BTreeSet<String> = codes.iter().map(|c| clean_course_code(c)).filter(|c| !c.is_empty()).collect();
+    if wanted.is_empty() {
+        return Err("Enter at least one course code.".into());
+    }
+    let missing: Vec<&str> =
+        wanted.iter().filter(|c| !snapshot.course_sections.contains_key(*c)).map(String::as_str).collect();
+    if !missing.is_empty() {
+        return Err(format!("Not on this timetable: {}.", missing.join(", ")));
+    }
+    let mut view = view::build(snapshot, 0);
+    view.schedule.retain(|r| wanted.contains(&r.course_code));
+    view.students.iter_mut().for_each(|s| s.courses.retain(|c| wanted.contains(&c.code)));
+    view.students.retain(|s| !s.courses.is_empty());
+    std::fs::create_dir_all(folder).map_err(|e| format!("Could not create {}: {e}", folder.display()))?;
+    let path = folder.join("schedule-filtered.xlsx");
+    excel::schedule::build_filtered(snapshot, &view)
+        .and_then(|mut b| b.save(&path))
+        .map_err(|e| format!("Could not write schedule-filtered.xlsx: {e}. Close it if it is open in Excel and try again."))?;
+    Ok(path)
 }
 
 /// `Documents/UniSlot/<workbook name>-<timestamp>`, matching the CLI's output folders.

@@ -73,6 +73,8 @@ pub struct KernelStats {
 pub enum Progress {
     Stage { message: String },
     Kernel { stats: KernelStats },
+    /// Courses (nodes), their starting weekday, and (a, b, shared students) edges.
+    Graph { courses: Vec<String>, days: Vec<Option<u8>>, edges: Vec<(usize, usize, u64)> },
     Phase { phase: u8, component: usize, components: usize, size: usize },
     Incumbent { phase: u8, component: usize, objective: Option<f64>, bound: f64, seconds: f64 },
     ComponentDone { phase: u8, component: usize, objective: u64, bound: u64, optimal: bool, seconds: f64 },
@@ -123,6 +125,9 @@ pub fn solve(
     on_progress(Progress::Stage { message: "Searching for a strong starting timetable".into() });
     let annealed = anneal::anneal(problem, &kernel.clash.core, &problem.groups, options.seed, options.anneal_iterations)?;
     let hint = annealed.as_ref().map_or_else(|| vec![None; n], |a| a.day.clone());
+    if !kernel.clash.core.is_empty() {
+        on_progress(search_graph(problem, &kernel.clash.core, &hint));
+    }
     if cancel.load(Ordering::Relaxed) {
         return Err(CANCELLED.into());
     }
@@ -200,6 +205,44 @@ pub fn solve(
 
 pub const CANCELLED: &str = "Cancelled.";
 
+/// The densest part of the clash graph, small enough to draw while the search runs.
+fn search_graph(problem: &Problem, core: &[usize], days: &[Option<u8>]) -> Progress {
+    const MAX_NODES: usize = 140;
+    const MAX_EDGES: usize = 420;
+    let in_core: std::collections::HashSet<usize> = core.iter().copied().collect();
+    let mut shared: std::collections::BTreeMap<(usize, usize), u64> = Default::default();
+    for group in &problem.groups {
+        for (i, &a) in group.courses.iter().enumerate() {
+            for &b in &group.courses[i + 1..] {
+                if in_core.contains(&a) && in_core.contains(&b) {
+                    *shared.entry((a, b)).or_default() += group.weight;
+                }
+            }
+        }
+    }
+    let mut degree = vec![0u64; problem.codes.len()];
+    for (&(a, b), &w) in &shared {
+        degree[a] += w;
+        degree[b] += w;
+    }
+    let mut nodes = core.to_vec();
+    nodes.sort_by_key(|&c| std::cmp::Reverse(degree[c]));
+    nodes.truncate(MAX_NODES);
+    let index: std::collections::HashMap<usize, usize> = nodes.iter().enumerate().map(|(i, &c)| (c, i)).collect();
+    let mut edges: Vec<(usize, usize, u64)> = shared
+        .iter()
+        .filter_map(|(&(a, b), &w)| Some((*index.get(&a)?, *index.get(&b)?, w)))
+        .collect();
+    // Heaviest first, but edges that clash in the starting timetable are never cut.
+    let clashes = |a: usize, b: usize| days[nodes[a]].is_some() && days[nodes[a]] == days[nodes[b]];
+    edges.sort_by_key(|&(a, b, w)| (!clashes(a, b), std::cmp::Reverse(w)));
+    edges.truncate(MAX_EDGES);
+    Progress::Graph {
+        courses: nodes.iter().map(|&c| problem.codes[c].clone()).collect(),
+        days: nodes.iter().map(|&c| days[c]).collect(),
+        edges,
+    }
+}
 fn evaluate_core(problem: &Problem, core: &[usize], day: &dyn Fn(usize) -> u8) -> (u64, u64) {
     let mut inside = vec![false; problem.codes.len()];
     for &c in core {

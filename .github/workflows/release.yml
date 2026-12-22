@@ -1,0 +1,75 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  # Fails in seconds, before any build, if the tag and the app disagree.
+  version:
+    name: Check the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the tag with the app version
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Tag $GITHUB_REF_NAME is not v1.2.3"; exit 1; }
+          version="${GITHUB_REF_NAME#v}"
+          for found in \
+            "tauri.conf.json $(jq -r .version desktop/src-tauri/tauri.conf.json)" \
+            "package.json $(jq -r .version desktop/package.json)" \
+            "Cargo.toml $(sed -n 's/^version = "\(.*\)"/\1/p' desktop/src-tauri/Cargo.toml | head -n1)"; do
+            [[ "${found#* }" == "$version" ]] || { echo "::error::$found does not match tag $GITHUB_REF_NAME"; exit 1; }
+          done
+
+  build:
+    name: Build and test
+    needs: version
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # creates the release
+      id-token: write # signs the provenance attestation
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+          path: dist
+      - name: Write checksums
+        run: cd dist && sha256sum ./*-setup.exe | sed 's# \./# #' > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Attest the build provenance
+        # Verify a download with: gh attestation verify <setup.exe> --repo Cosmos-0118/UniSlot
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: Attach to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --title "UniSlot ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+          fi

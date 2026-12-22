@@ -91,13 +91,17 @@ pub fn audit(snapshot: &Snapshot, pins: &BTreeMap<String, u8>) -> Audit {
         }
     }
 
+    let unseated = snapshot.unseated();
     for (register, student) in &snapshot.students {
         let mut by_day: [Vec<&str>; 6] = Default::default();
         let courses: BTreeSet<&str> = student.enrolled_courses.iter().map(String::as_str).collect();
         for code in courses {
             let seated = placements.remove(&(register.as_str(), code)).unwrap_or(0);
             // A parked late registration is on the books but deliberately unseated.
-            if seated != 1 && !parked(snapshot, register, code) {
+            if unseated.contains(&(register.as_str(), code)) {
+                continue;
+            }
+            if seated != 1 {
                 out.violations.push(format!("Student {register} is in {seated} sections of {code}."));
             }
             match course_day.get(code) {
@@ -130,14 +134,5 @@ fn waived(snapshot: &Snapshot, section_id: &str) -> bool {
             .capacity_waivers
             .iter()
             .any(|w| w.get("section_id").and_then(|v| v.as_str()) == Some(section_id))
-    })
-}
-
-fn parked(snapshot: &Snapshot, register: &str, code: &str) -> bool {
-    snapshot.run_log.iter().any(|entry| {
-        entry.parked.iter().any(|p| {
-            p.get("register_number").and_then(|v| v.as_str()) == Some(register)
-                && p.get("course_code").and_then(|v| v.as_str()) == Some(code)
-        })
     })
 }

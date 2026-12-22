@@ -6,15 +6,27 @@ pub mod excel;
 pub mod solver;
 pub mod workflow;
 
+use tauri::Manager;
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .manage(commands::AppState::default())
+        .setup(|app| {
+            let data = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("UniSlot"));
+            domain::nomenclature::load(&data.join("nomenclature.json"));
+            app.state::<commands::AppState>().restore(data.join("history"));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::inspect_workbook,
             commands::open_snapshot,
             commands::get_workspace,
+            commands::get_history,
+            commands::get_history_detail,
+            commands::activate_history,
+            commands::rename_history,
             commands::solve_timetable,
             commands::cancel_solve,
             commands::preview_rectify,
@@ -23,10 +35,18 @@ pub fn run() {
             commands::apply_late,
             commands::fix_course,
             commands::drop_course,
+            commands::remove_student,
+            commands::preview_restore,
+            commands::restore_changes,
             commands::undo,
             commands::default_export_folder,
             commands::export_pack,
+            commands::export_courses,
             commands::open_folder,
+            commands::list_nomenclature,
+            commands::save_nomenclature,
+            commands::remove_nomenclature,
+            commands::import_nomenclature,
         ])
         .run(tauri::generate_context!())
         .expect("UniSlot failed to start");

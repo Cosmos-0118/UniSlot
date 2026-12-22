@@ -12,7 +12,7 @@ fn enrolled(snapshot: &Snapshot, register: &str, code: &str) -> bool {
 }
 
 /// Removes one registration everywhere; prunes the course when it loses its last student.
-fn remove(snapshot: &mut Snapshot, register: &str, code: &str) -> Result<Option<EnrollmentRow>, String> {
+pub(super) fn remove(snapshot: &mut Snapshot, register: &str, code: &str) -> Result<Option<EnrollmentRow>, String> {
     if !snapshot.students.contains_key(register) {
         return Err(format!("Register number {register} is not on this timetable."));
     }
@@ -62,6 +62,27 @@ pub fn drop_course(old: &Snapshot, register: &str, code: &str) -> Result<Snapsho
     next.clear_proof();
     let mut entry = RunLogEntry { mode: "drop-course".into(), ..RunLogEntry::default() };
     entry.notes.push(format!("Dropped {code} for {register}."));
+    history::record(Some(old), &mut next, entry);
+    Ok(next)
+}
+
+/// Removes a student and every one of their registrations.
+pub fn remove_student(old: &Snapshot, register: &str) -> Result<Snapshot, String> {
+    let register = clean_register_number(register);
+    let courses = old
+        .students
+        .get(&register)
+        .ok_or_else(|| format!("Register number {register} is not on this timetable."))?
+        .enrolled_courses
+        .clone();
+    let mut next = old.clone();
+    for code in &courses {
+        remove(&mut next, &register, code)?;
+    }
+    next.students.shift_remove(&register);
+    next.clear_proof();
+    let mut entry = RunLogEntry { mode: "remove-student".into(), ..RunLogEntry::default() };
+    entry.notes.push(format!("Removed {register} from {}.", courses.join(", ")));
     history::record(Some(old), &mut next, entry);
     Ok(next)
 }

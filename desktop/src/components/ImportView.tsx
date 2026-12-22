@@ -1,56 +1,7 @@
-import { AlertTriangle, CheckCircle2, FileSpreadsheet, FolderOpen, XCircle } from 'lucide-react'
-import type { DataReport, Issue } from '../types'
-import { Badge, Banner, Button, Card, Page, Stat } from './ui'
-
-function IssueList({ title, issues, total, tone }: { title: string; issues: Issue[]; total: number; tone: 'bad' | 'warn' }) {
-  if (!total) return null
-  return (
-    <details className="rounded-lg border border-line bg-surface" open={tone === 'bad'}>
-      <summary className="flex items-center gap-2 px-4 py-3 font-semibold">
-        {tone === 'bad' ? <XCircle size={18} className="text-bad" /> : <AlertTriangle size={18} className="text-warn" />}
-        {title}
-        <Badge tone={tone}>{total}</Badge>
-      </summary>
-      <ul className="m-0 max-h-72 list-none overflow-auto border-t border-line p-0">
-        {issues.map((issue, i) => (
-          <li key={i} className="flex gap-3 border-b border-line px-4 py-2 last:border-0">
-            <span className="w-16 shrink-0 text-muted tabular-nums">{issue.row ? `Row ${issue.row}` : '—'}</span>
-            <span>{issue.message}</span>
-          </li>
-        ))}
-      </ul>
-      {total > issues.length && <p className="m-0 px-4 py-2 text-muted">{total - issues.length} more not shown.</p>}
-    </details>
-  )
-}
-
-export function DataAudit({ report }: { report: DataReport }) {
-  const s = report.stats
-  return (
-    <div className="space-y-4">
-      {report.ok ? (
-        <Banner tone="good">
-          <span className="flex items-center gap-2 font-semibold">
-            <CheckCircle2 size={18} /> {report.file_name} is ready.
-          </span>
-        </Banner>
-      ) : (
-        <Banner tone="bad">
-          <strong>{report.file_name} cannot be used yet.</strong> Fix the problems below in Excel, save, and choose the
-          file again.
-        </Banner>
-      )}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Students" value={s.students} />
-        <Stat label="Courses" value={s.courses} hint={`${s.math_courses} mathematics`} />
-        <Stat label="Registrations" value={s.registrations} />
-        <Stat label="Sections" value={s.sections} hint={`${s.split_courses} course(s) split`} />
-      </div>
-      <IssueList title="Problems that must be fixed" issues={report.errors} total={report.error_count} tone="bad" />
-      <IssueList title="Things to check" issues={report.warnings} total={report.warning_count} tone="warn" />
-    </div>
-  )
-}
+import { CheckCircle2, FileSpreadsheet, FolderOpen } from 'lucide-react'
+import type { DataReport } from '../types'
+import { IssueBrowser } from './IssueBrowser'
+import { Button } from './ui'
 
 export function ImportView({ report, busy, dragging, onChooseWorkbook, onOpenFolder, onContinue }: {
   report: DataReport | null
@@ -60,34 +11,67 @@ export function ImportView({ report, busy, dragging, onChooseWorkbook, onOpenFol
   onOpenFolder: () => void
   onContinue: () => void
 }) {
-  return (
-    <Page
-      title="Import"
-      subtitle="Start from the enrollment workbook, or reopen a timetable you saved earlier."
-      actions={report?.ok && <Button variant="primary" onClick={onContinue}>Continue to Solve</Button>}
-    >
-      <div className="space-y-4">
-        <Card
-          className={`flex flex-col items-center gap-4 border-2 border-dashed py-10 text-center ${
-            dragging ? 'border-accent bg-accent-soft' : ''
+  if (!report) {
+    return (
+      <div className="flex h-full p-6">
+        <div
+          className={`flex flex-1 flex-col items-center justify-center gap-5 rounded-xl border-2 border-dashed text-center ${
+            dragging ? 'border-accent bg-accent-soft' : 'border-line'
           }`}
         >
-          <FileSpreadsheet size={40} className="text-accent" />
+          <FileSpreadsheet size={48} className="text-accent" />
           <div>
-            <div className="text-base font-semibold">Drop your .xlsx file here</div>
-            <div className="text-muted">One row per student and course. The first sheet is read.</div>
+            <h1 className="m-0 text-xl font-semibold">Drop your enrollment file here</h1>
+            <p className="m-0 mt-1 text-muted">An .xlsx workbook with one row per student and course.</p>
           </div>
           <div className="flex flex-wrap justify-center gap-2">
             <Button variant="primary" disabled={busy} onClick={onChooseWorkbook}>
-              <FileSpreadsheet size={16} /> {busy ? 'Working…' : 'Choose Excel file'}
+              <FileSpreadsheet size={16} /> {busy ? 'Reading…' : 'Choose Excel file'}
             </Button>
             <Button disabled={busy} onClick={onOpenFolder}>
               <FolderOpen size={16} /> Open saved timetable
             </Button>
           </div>
-        </Card>
-        {report && <DataAudit report={report} />}
+        </div>
       </div>
-    </Page>
+    )
+  }
+  const continueButton = report.ok ? (
+    <Button variant="primary" size="sm" onClick={onContinue}>
+      Continue to Solve
+    </Button>
+  ) : null
+
+  return (
+    <div className="relative flex h-full min-h-0 flex-col">
+      {!report.ok && (
+        <div className="mx-5 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md bg-bad-soft px-3.5 py-2 text-xs text-bad">
+          <span>Fix the errors below in Excel, then replace the file.</span>
+          <Button size="sm" disabled={busy} onClick={onChooseWorkbook}>
+            Replace file
+          </Button>
+        </div>
+      )}
+
+      {report.error_count + report.warning_count > 0 ? (
+        <IssueBrowser report={report} className="flex-1 px-5 pt-3 pb-4" action={continueButton} />
+      ) : (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+          <CheckCircle2 size={36} className="text-good" />
+          <div className="text-base font-semibold">No issues found</div>
+          {report.ok && (
+            <Button variant="primary" onClick={onContinue}>
+              Continue to Solve
+            </Button>
+          )}
+        </div>
+      )}
+
+      {dragging && (
+        <div className="pointer-events-none absolute inset-3 flex items-center justify-center rounded-xl border-2 border-dashed border-accent bg-accent-soft text-base font-semibold text-accent">
+          Drop to replace the file
+        </div>
+      )}
+    </div>
   )
 }

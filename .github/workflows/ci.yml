@@ -1,0 +1,237 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  # The release workflow runs this whole pipeline before it publishes anything.
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+
+# Every job states its own permissions.
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# A pull request runs only the jobs its files need (scripts/ci/plan.mjs, explained in docs/CI.md).
+# A push to main, a manual run and a release run everything.
+# Require the "CI result" check in branch protection, not the individual jobs.
+# Actions are pinned to commit SHAs; Dependabot moves the SHA and the version comment together.
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      cli: ${{ steps.plan.outputs.cli }}
+      solver: ${{ steps.plan.outputs.solver }}
+      frontend: ${{ steps.plan.outputs.frontend }}
+      sidecar: ${{ steps.plan.outputs.sidecar }}
+      rust: ${{ steps.plan.outputs.rust }}
+      installer: ${{ steps.plan.outputs.installer }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Decide what to run
+        id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci/plan.mjs $BASE $HEAD
+
+  cli:
+    name: CLI (lint, types, tests)
+    needs: plan
+    if: needs.plan.outputs.cli == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      # Creates solver/cpsat/.venv, which the scheduling tests expect.
+      - run: npm run setup:cpsat
+      - run: npm test
+
+  solver:
+    name: Python solver
+    needs: plan
+    if: needs.plan.outputs.solver == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: solver/cpsat/requirements.txt
+      - run: pip install -r solver/cpsat/requirements.txt
+      - run: python -m pytest solver/cpsat -q
+
+  frontend:
+    name: Desktop frontend
+    needs: plan
+    if: needs.plan.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+        working-directory: desktop
+      - name: Type check and build
+        run: npm run build
+        working-directory: desktop
+
+  # Built once and shared by the Rust tests and the installer, which then run side by side.
+  sidecar:
+    name: Solver sidecar
+    needs: plan
+    if: needs.plan.outputs.sidecar == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A release never takes a binary from the cache.
+      - name: Reuse the sidecar if its sources are unchanged
+        id: cache
+        if: ${{ !inputs.release }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: desktop/src-tauri/binaries
+          key: sidecar-${{ runner.os }}-${{ hashFiles('desktop/solver-sidecar/Program.cs', 'desktop/solver-sidecar/UniSlot.Solver.csproj', 'desktop/scripts/build-sidecar.mjs') }}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish the solver
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: node desktop/scripts/build-sidecar.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sidecar
+          path: desktop/src-tauri/binaries/*.exe
+          if-no-files-found: error
+          retention-days: 3
+
+  rust:
+    name: Desktop core tests
+    needs: [plan, sidecar]
+    if: needs.plan.outputs.rust == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sidecar
+          path: desktop/src-tauri/binaries
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop/src-tauri
+      # Run from the crate folder so .cargo/config.toml (static C runtime) applies.
+      - run: cargo test --locked
+        working-directory: desktop/src-tauri
+
+  installer:
+    name: Windows installer
+    needs: [plan, sidecar]
+    if: needs.plan.outputs.installer == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sidecar
+          path: desktop/src-tauri/binaries
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: ${{ !inputs.release }}
+        with:
+          workspaces: desktop/src-tauri
+      - run: npm ci
+        working-directory: desktop
+      # tauri build, not app:build: the sidecar is already in place.
+      - run: npx tauri build -- --locked
+        working-directory: desktop
+      - name: Install, run and uninstall
+        shell: pwsh
+        run: ./scripts/ci/smoke-installer.ps1 -Setup (Get-Item desktop/src-tauri/target/release/bundle/nsis/*-setup.exe).FullName
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer
+          path: desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  result:
+    name: CI result
+    needs: [plan, cli, solver, frontend, sidecar, rust, installer]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check the jobs that ran
+        env:
+          NEEDS: ${{ toJson(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          # Skipped is fine only when the plan itself succeeded.
+          echo "$NEEDS" | jq -e '.plan.result == "success" and all(.[]; .result == "success" or .result == "skipped")' > /dev/null

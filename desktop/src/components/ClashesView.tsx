@@ -1,133 +1,209 @@
-import { useState } from 'react'
-import { DAY_NAMES, type ClashStudent, type WorkspaceView } from '../types'
-import { Badge, DataTable, Empty, Page, SearchBox, Stat, Tabs } from './ui'
+import { useDeferredValue, useMemo, useState } from 'react'
+import { DAY_NAMES, type CoursePair, type WorkspaceView } from '../types'
+import { PairPopup } from './ClashPopups'
+import { DAY_HUES, DisciplineIcon, hue } from './discipline'
+import { Dropdown } from './Dropdown'
+import { head, row, Week } from './list'
+import { StudentPopup } from './StudentPopup'
+import { Empty, SearchBox } from './ui'
 
-type Tab = 'students' | 'program' | 'day' | 'course'
+type Mode = 'students' | 'pairs'
+type Kind = 'all' | 'other' | 'unavoidable'
 
-function StudentTable({ list }: { list: ClashStudent[] }) {
-  return (
-    <DataTable
-      headers={['Register No.', 'Student', 'Program', 'Courses', 'Clash']}
-      rows={list.map((c) => ({
-        key: c.register_number,
-        cells: [
-          <span className="tabular-nums">{c.register_number}</span>,
-          c.name,
-          c.program,
-          c.courses.length,
-          <div className="flex flex-col gap-1">
-            {c.clashes.map((d) => (
-              <span key={d.day}>
-                <Badge tone="bad">{DAY_NAMES[d.day]}</Badge> {d.courses.join(' + ')}
-              </span>
-            ))}
-          </div>,
-        ],
-      }))}
-    />
-  )
-}
+const studentColumns = 'grid-cols-[minmax(0,1fr)_minmax(0,14rem)_10.5rem_minmax(0,1fr)]'
+const pairColumns = 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6.5rem_7rem]'
 
-function Group({ title, note, list }: { title: string; note: string; list: ClashStudent[] }) {
-  if (!list.length) return null
-  return (
-    <section className="space-y-2">
-      <h2 className="m-0 flex items-center gap-2 text-base font-semibold">
-        {title} <Badge>{list.length}</Badge>
-      </h2>
-      <p className="m-0 text-muted">{note}</p>
-      <StudentTable list={list} />
-    </section>
-  )
-}
+const pairKey = (p: CoursePair) => `${p.a}|${p.b}|${p.day}`
 
 export function ClashesView({ view }: { view: WorkspaceView }) {
-  const [tab, setTab] = useState<Tab>('students')
+  const [mode, setMode] = useState<Mode>('students')
+  const [kind, setKind] = useState<Kind>('all')
+  const [day, setDay] = useState<number | null>(null)
+  const [program, setProgram] = useState('')
   const [query, setQuery] = useState('')
-  const q = query.trim().toLowerCase()
-  const clashes = view.clashes.filter(
-    (c) => !q || `${c.register_number} ${c.name} ${c.program} ${c.courses.join(' ')}`.toLowerCase().includes(q),
-  )
-  const unavoidable = view.metrics.unavoidable_red
-  const days = view.saturday_open ? 6 : 5
+  const [openStudent, setOpenStudent] = useState<string | null>(null)
+  const [openPair, setOpenPair] = useState<string | null>(null)
+  const q = useDeferredValue(query.trim().toLowerCase())
 
-  const programs = new Map<string, ClashStudent[]>()
-  for (const c of clashes) programs.set(c.program, [...(programs.get(c.program) ?? []), c])
+  const weekLength = view.saturday_open ? 6 : 5
+  const weeks = useMemo(() => new Map(view.students.map((s) => [s.register_number, s.courses])), [view.students])
+  const titles = useMemo(() => new Map(view.courses.map((c) => [c.code, c.title])), [view.courses])
+  const programs = useMemo(() => [...new Set(view.clashes.map((c) => c.program))].sort(), [view.clashes])
+
+  // Search and programme narrow the list; the kind buttons then count what is left.
+  const found = useMemo(
+    () =>
+      view.clashes.filter(
+        (c) =>
+          (!program || c.program === program) &&
+          (!q || `${c.register_number} ${c.name} ${c.program} ${c.courses.join(' ')}`.toLowerCase().includes(q)),
+      ),
+    [view.clashes, program, q],
+  )
+  const students = found
+    .filter((c) => kind === 'all' || c.unavoidable === (kind === 'unavoidable'))
+    .sort((a, b) => b.clashes.length - a.clashes.length || a.name.localeCompare(b.name))
+  const unavoidable = found.filter((c) => c.unavoidable).length
+
+  const foundPairs = view.course_pairs.filter(
+    (p) => !q || `${p.a} ${p.b} ${titles.get(p.a)} ${titles.get(p.b)}`.toLowerCase().includes(q),
+  )
+  const pairs = foundPairs.filter((p) => day === null || p.day === day)
+  const largest = view.course_pairs.reduce((max, p) => Math.max(max, p.students), 1)
+
+  const student = view.clashes.find((c) => c.register_number === openStudent)
+  const pair = view.course_pairs.find((p) => pairKey(p) === openPair)
+
+  if (view.clashes.length === 0) {
+    return (
+      <div className="px-5 py-4">
+        <Empty title="Every student has a clash-free timetable" />
+      </div>
+    )
+  }
+
+  const nothing = (
+    <div className="pt-4">
+      <Empty title="Nothing matches">Try a different search or filter.</Empty>
+    </div>
+  )
 
   return (
-    <Page title="Clashes" subtitle="Students with two or more courses on the same weekday.">
-      <div className="space-y-4">
-        <div className="grid grid-cols-3 gap-3">
-          <Stat label="Students with a clash" value={view.metrics.red_students} tone={view.metrics.red_students ? 'bad' : 'good'} />
-          <Stat
-            label="Mathematically unavoidable"
-            value={unavoidable}
-            tone={unavoidable ? 'warn' : 'good'}
-            hint={`Cannot fit on separate days (more than ${days} courses, or restricted days)`}
-          />
-          <Stat
-            label="Minimised clashes"
-            value={view.metrics.red_students - unavoidable}
-            hint="Forced by other students' course combinations"
+    <div className="flex h-full min-h-0 flex-col px-5 pt-3 pb-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-80">
+          <SearchBox
+            value={query}
+            onChange={setQuery}
+            placeholder={mode === 'students' ? 'Search student or course' : 'Search course or title'}
           />
         </div>
-        {view.metrics.red_students === 0 ? (
-          <Empty title="Every student has a clash-free timetable" />
+        {mode === 'students' ? (
+          <>
+            <Dropdown
+              label="Kind of clash"
+              value={kind}
+              onChange={setKind}
+              options={[
+                { value: 'all', label: 'All clashes', count: found.length, tip: 'Two or more courses on one day' },
+                { value: 'other', label: 'Other clashes', count: found.length - unavoidable, tone: 15, tip: 'Fixing them would clash others' },
+                { value: 'unavoidable', label: 'Unavoidable', count: unavoidable, tone: 70, tip: 'Courses cannot fit separate days' },
+              ]}
+            />
+            <Dropdown label="Program" value={program} options={[{ value: '', label: 'All programs' }, ...programs.map((p) => ({ value: p, label: p }))]} onChange={setProgram} />
+          </>
+        ) : (
+          <Dropdown
+            label="Day"
+            value={day}
+            onChange={setDay}
+            options={[
+              { value: null, label: 'All week', count: foundPairs.length },
+              ...DAY_NAMES.slice(0, weekLength).map((name, d) => ({ value: d, label: name, count: foundPairs.filter((p) => p.day === d).length, tone: DAY_HUES[d] })),
+            ]}
+          />
+        )}
+        <div className="ml-auto flex rounded-lg border border-line bg-surface p-0.5" role="group" aria-label="View">
+          {([['students', 'Students'], ['pairs', 'Course pairs']] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={mode === id}
+              onClick={() => setMode(id)}
+              className={`rounded-md px-3 py-1 text-[13px] font-semibold ${mode === id ? 'bg-accent-soft text-accent' : 'text-muted hover:text-ink'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="h-2" />
+
+      {mode === 'students' ? (
+        students.length === 0 ? (
+          nothing
         ) : (
           <>
-            <div className="flex flex-wrap gap-2">
-              <Tabs
-                value={tab}
-                onChange={setTab}
-                options={[
-                  { id: 'students', label: 'Students' },
-                  { id: 'program', label: 'By program' },
-                  { id: 'day', label: 'By day' },
-                  { id: 'course', label: 'By course' },
-                ]}
-              />
-              <SearchBox value={query} onChange={setQuery} placeholder="Search student, program or course" />
+            <div className={`${head} ${studentColumns}`}>
+              <span>Student</span>
+              <span>Program</span>
+              <span>Week</span>
+              <span>Clashing courses</span>
             </div>
-            {tab === 'students' && (
-              <div className="space-y-6">
-                <Group
-                  title="Minimised clashes"
-                  note="These students could be clash-free alone, but moving their courses would affect more students."
-                  list={clashes.filter((c) => !c.unavoidable)}
-                />
-                <Group
-                  title="Mathematically unavoidable"
-                  note={`Their courses cannot all be on different weekdays. Dropping a course or using Saturday are the only remedies.`}
-                  list={clashes.filter((c) => c.unavoidable)}
-                />
-              </div>
-            )}
-            {tab === 'program' &&
-              [...programs.entries()]
-                .sort((a, b) => b[1].length - a[1].length)
-                .map(([program, list]) => <Group key={program} title={program} note="" list={list} />)}
-            {tab === 'day' &&
-              DAY_NAMES.map((name, day) => (
-                <Group
-                  key={name}
-                  title={name}
-                  note=""
-                  list={clashes
-                    .filter((c) => c.clashes.some((d) => d.day === day))
-                    .map((c) => ({ ...c, clashes: c.clashes.filter((d) => d.day === day) }))}
-                />
-              ))}
-            {tab === 'course' && (
-              <DataTable
-                headers={['Course A', 'Course B', 'Day', 'Students affected']}
-                rows={view.course_pairs
-                  .filter((p) => !q || `${p.a} ${p.b}`.toLowerCase().includes(q))
-                  .map((p) => ({ key: `${p.a}-${p.b}`, cells: [p.a, p.b, DAY_NAMES[p.day], p.students] }))}
-              />
-            )}
+            <ul className="m-0 min-h-0 flex-1 list-none overflow-y-auto p-0">
+              {students.map((c) => {
+                const [first, ...more] = c.clashes
+                return (
+                  <li key={c.register_number}>
+                    <button type="button" onClick={() => setOpenStudent(c.register_number)} className={`${row} ${studentColumns}`}>
+                      <span className="flex min-w-0 items-baseline gap-3">
+                        <span className="truncate font-semibold">{c.name}</span>
+                        <span className="shrink-0 text-xs text-muted tabular-nums">{c.register_number}</span>
+                      </span>
+                      <span className="flex min-w-0 items-center gap-2" title={c.program}>
+                        <DisciplineIcon program={c.program} />
+                        <span className="truncate">{c.program}</span>
+                      </span>
+                      <Week length={weekLength} clash={new Set(c.clashes.map((d) => d.day))} busy={new Set(weeks.get(c.register_number)?.flatMap((w) => w.day ?? []))} />
+                      <span className="flex min-w-0 items-baseline gap-3">
+                        <span className="truncate tabular-nums">{first?.courses.join(' + ')}</span>
+                        {more.length > 0 && <span className="shrink-0 text-xs text-muted">+{more.length} more</span>}
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
           </>
-        )}
-      </div>
-    </Page>
+        )
+      ) : pairs.length === 0 ? (
+        nothing
+      ) : (
+        <>
+          <div className={`${head} ${pairColumns}`}>
+            <span>Course</span>
+            <span>Clashes with</span>
+            <span>Day</span>
+            <span className="text-right">Students</span>
+          </div>
+          <ul className="m-0 min-h-0 flex-1 list-none overflow-y-auto p-0">
+            {pairs.map((p) => (
+              <li key={pairKey(p)}>
+                <button type="button" onClick={() => setOpenPair(pairKey(p))} className={`${row} ${pairColumns}`}>
+                  {[p.a, p.b].map((code) => (
+                    <span key={code} className="flex min-w-0 items-baseline gap-3" title={titles.get(code)}>
+                      <span className="shrink-0 font-semibold tabular-nums">{code}</span>
+                      <span className="truncate text-muted">{titles.get(code)}</span>
+                    </span>
+                  ))}
+                  <span style={hue(DAY_HUES[p.day])} className="hue font-semibold text-(--tone-ink)">
+                    {DAY_NAMES[p.day]}
+                  </span>
+                  <span style={hue(DAY_HUES[p.day])} className="hue flex items-center justify-end gap-2.5 tabular-nums">
+                    <span className="h-1.5 w-14 overflow-hidden rounded-full bg-raised">
+                      <span className="block h-full min-w-1.5 rounded-full bg-(--tone)" style={{ width: `${(p.students / largest) * 100}%` }} />
+                    </span>
+                    <span className="w-8 text-right">{p.students}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {student && (
+        <StudentPopup student={student} courses={weeks.get(student.register_number) ?? []} onClose={() => setOpenStudent(null)} />
+      )}
+      {pair && (
+        <PairPopup
+          pair={pair}
+          title={`${titles.get(pair.a) ?? pair.a} and ${titles.get(pair.b) ?? pair.b}`}
+          students={view.clashes.filter((c) => c.clashes.some((d) => d.day === pair.day && d.courses.includes(pair.a) && d.courses.includes(pair.b)))}
+          onClose={() => setOpenPair(null)}
+        />
+      )}
+    </div>
   )
 }
