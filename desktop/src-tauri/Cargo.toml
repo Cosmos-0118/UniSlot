@@ -1,0 +1,42 @@
+[package]
+name = "unislot-desktop"
+version = "1.0.0"
+description = "UniSlot Desktop - clash-free evening timetables"
+edition = "2021"
+
+[lib]
+name = "unislot_lib"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "unislot"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-shell = "2"
+calamine = "0.40"
+rust_xlsxwriter = "0.107"
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+indexmap = { version = "2", features = ["serde"] }
+regex = "1"
+sha2 = "0.10"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+# The annealer and Excel paths are far too slow unoptimised for a usable dev/test loop.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
