@@ -100,6 +100,10 @@ pub struct WorkspaceView {
     pub hard_violations: Vec<String>,
     pub run_log: Vec<crate::domain::RunLogEntry>,
     pub undo_depth: usize,
+    /// The History version on screen; filled in by the app, which owns the history.
+    pub active_history_id: Option<String>,
+    pub active_version: Option<u32>,
+    pub active_name: Option<String>,
 }
 
 pub fn proof_of(snapshot: &Snapshot) -> (Proof, bool) {
@@ -295,6 +299,9 @@ pub fn build(snapshot: &Snapshot, undo_depth: usize) -> WorkspaceView {
         hard_violations: audit.violations,
         run_log: snapshot.run_log.clone(),
         undo_depth,
+        active_history_id: None,
+        active_version: None,
+        active_name: None,
     }
 }
 

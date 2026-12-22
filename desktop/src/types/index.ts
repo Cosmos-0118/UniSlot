@@ -97,6 +97,7 @@ export interface RunLogEntry {
   seq: number
   at: string
   mode: string
+  name?: string
   red_before: number
   red_after: number
   registrations_added: number
@@ -120,6 +121,10 @@ export interface WorkspaceView {
   hard_violations: string[]
   run_log: RunLogEntry[]
   undo_depth: number
+  /** The History version on screen. */
+  active_history_id: string | null
+  active_version: number | null
+  active_name: string | null
 }
 
 export interface KernelStats {
@@ -190,4 +195,115 @@ export interface ChangePreview {
 export interface Preview<T> {
   data: DataReport
   changes: T | null
+  /** The version the file was compared with. */
+  base: BaseSummary
+}
+
+export interface HistoryMetrics {
+  students: number
+  courses: number
+  sections: number
+  registrations: number
+  red_students: number
+  unavoidable_red: number
+  clash_weight: number
+}
+
+export interface HistoryChangeDetails {
+  students_added: number
+  students_removed: number
+  registrations_added: number
+  registrations_removed: number
+  courses_added: string[]
+  courses_removed: string[]
+  sections_created: string[]
+  students_moved_between_sections: number
+  clashes_introduced: number
+  clashes_resolved: number
+  late_batch: number | null
+  on_full: OnFull | null
+  solver_status: string | null
+  capacity_waivers: { section_id: string; enrollment: number; capacity: number }[]
+  parked: { register_number: string; course_code: string; reason?: string }[]
+  decisions: unknown[]
+  notes: string[]
+  edited_student: string | null
+  edited_student_name: string | null
+  course_from: string | null
+  course_to: string | null
+}
+
+export interface HistoryEntry {
+  id: string
+  version: number
+  name: string
+  action: string
+  created_at: string
+  parent_id: string | null
+  parent_version: number | null
+  parent_name: string | null
+  source_file: string | null
+  allow_saturday: boolean
+  saturday_extras: string[]
+  metrics_before: HistoryMetrics | null
+  metrics_after: HistoryMetrics
+  changes: HistoryChangeDetails
+}
+
+export interface HistoryState {
+  active_id: string | null
+  /** Oldest first. */
+  entries: HistoryEntry[]
+}
+
+export interface HistoryRef {
+  id: string
+  version: number
+  name: string
+  action: string
+  created_at: string
+}
+
+export interface LateDetailRecord {
+  student_name: string
+  register_number: string
+  course_code: string
+  section_id: string | null
+}
+
+export interface ClashOrigin {
+  register_number: string
+  student_name: string
+  day: string
+  courses: string[]
+  first_seen_seq: number
+  first_seen_at: string
+  operation: string
+  batch?: number
+  cause: string
+  resolved_seq?: number
+  resolved_at?: string
+}
+
+export interface HistoryDetail {
+  entry: HistoryEntry
+  day_loads: number[]
+  saturday_open: boolean
+  has_proof: boolean
+  proof: Proof
+  clashes_introduced: ClashOrigin[]
+  clashes_resolved: ClashOrigin[]
+  late_records_added: LateDetailRecord[]
+  children: HistoryRef[]
+  parent: HistoryRef | null
+}
+
+export interface BaseSummary {
+  id: string | null
+  version: number | null
+  name: string | null
+  students: number
+  courses: number
+  registrations: number
+  red_students: number
 }

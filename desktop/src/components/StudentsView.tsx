@@ -26,23 +26,48 @@ function EditDialog({ view, student, edit, busy, onClose, onApply }: {
   const [to, setTo] = useState('')
   const [title, setTitle] = useState('')
   const [faculty, setFaculty] = useState('')
+  const [changeName, setChangeName] = useState('')
   const code = to.replace(/\s+/g, '').toUpperCase()
   const target = view.courses.find((c) => c.code === code)
   const register = student.register_number
 
+  const name = changeName.trim()
+  const nameField = (
+    <label className="block">
+      <span className="font-semibold">Change name</span>
+      <input
+        className={`mt-1 w-full ${field}`}
+        placeholder={`e.g. ${edit.kind === 'drop' ? 'Withdrawal' : 'Course correction'} for ${student.name}`}
+        value={changeName}
+        onChange={(e) => setChangeName(e.target.value)}
+        autoFocus={edit.kind === 'drop'}
+        required
+      />
+    </label>
+  )
+
   if (edit.kind === 'drop') {
     return (
       <Modal title={`Drop ${edit.code}`} onClose={onClose}>
-        <p className="mt-0">
-          Remove <strong>{edit.code}</strong> from {student.name} ({register})? No other student is affected. You can undo
-          this.
-        </p>
-        <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="danger" disabled={busy} onClick={() => onApply(() => api.dropCourse(register, edit.code))}>
-            Drop course
-          </Button>
-        </div>
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (name) onApply(() => api.dropCourse(register, edit.code, name))
+          }}
+        >
+          <p className="m-0">
+            Remove <strong>{edit.code}</strong> from {student.name} ({register})? No other student is affected. You can
+            undo this.
+          </p>
+          {nameField}
+          <div className="flex justify-end gap-2">
+            <Button onClick={onClose}>Cancel</Button>
+            <Button type="submit" variant="danger" disabled={busy || !name}>
+              Drop course
+            </Button>
+          </div>
+        </form>
       </Modal>
     )
   }
@@ -52,8 +77,16 @@ function EditDialog({ view, student, edit, busy, onClose, onApply }: {
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault()
+          if (!name) return
           onApply(() =>
-            api.fixCourse({ register, from: edit.code, to: code, toTitle: title || undefined, toFaculty: faculty || undefined }),
+            api.fixCourse({
+              register,
+              from: edit.code,
+              to: code,
+              toTitle: title || undefined,
+              toFaculty: faculty || undefined,
+              name,
+            }),
           )
         }}
       >
@@ -86,9 +119,10 @@ function EditDialog({ view, student, edit, busy, onClose, onApply }: {
             </label>
           </>
         )}
+        {nameField}
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" disabled={busy || !code}>
+          <Button type="submit" variant="primary" disabled={busy || !code || !name}>
             Apply fix
           </Button>
         </div>

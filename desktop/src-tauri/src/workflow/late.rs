@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum OnFull {
     /// Open another section on the same weekday.
@@ -117,6 +117,7 @@ pub fn apply(
     let batch = history::next_late_batch(old);
     let mut entry = RunLogEntry { mode: "late".into(), batch: Some(batch), ..RunLogEntry::default() };
     entry.inputs.insert("late".into(), parsed.source.file_name.clone().into());
+    entry.inputs.insert("on_full".into(), json!(on_full));
 
     let mut new_course_rows: BTreeMap<String, Vec<EnrollmentRow>> = BTreeMap::new();
     for row in fresh {

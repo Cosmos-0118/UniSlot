@@ -1,4 +1,4 @@
-import { Search, X } from 'lucide-react'
+import { Search, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
 type Tone = 'neutral' | 'good' | 'warn' | 'bad' | 'accent'
@@ -44,6 +44,19 @@ export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: R
 
 export function Banner({ tone, children }: { tone: Tone; children: ReactNode }) {
   return <div className={`rounded-md border px-4 py-3 ${tones[tone]}`}>{children}</div>
+}
+
+/** Borderless empty state, centred in whatever space its parent gives it. */
+export function Placeholder({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children?: ReactNode }) {
+  return (
+    <div className="flex h-full flex-col items-center justify-center px-6 text-center">
+      <div className="mb-4 flex size-16 items-center justify-center rounded-full bg-raised text-muted">
+        <Icon size={28} strokeWidth={1.5} />
+      </div>
+      <div className="text-base font-semibold">{title}</div>
+      {children && <div className="mt-1.5 max-w-sm text-muted">{children}</div>}
+    </div>
+  )
 }
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {

@@ -2,6 +2,7 @@
 
 pub mod edit;
 pub mod history;
+pub mod history_store;
 pub mod late;
 pub mod schedule;
 pub mod solve;

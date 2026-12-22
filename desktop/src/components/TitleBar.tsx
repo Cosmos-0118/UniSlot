@@ -5,6 +5,8 @@ import { PixelWordmark } from './PixelWordmark'
 
 export interface DocumentSummary {
   name: string
+  /** The open History version, shown in place of the file name. */
+  label?: string
   students: number
   courses: number
   registrations: number
@@ -91,14 +93,14 @@ export function TitleBar({
             type="button"
             aria-haspopup="dialog"
             aria-expanded={menuOpen}
-            title={document.name}
+            title={document.label ?? document.name}
             onClick={() => setMenuOpen((open) => !open)}
             className={`flex max-w-[min(26rem,36vw)] items-center gap-1.5 rounded px-2 py-1 text-xs font-medium transition-colors ${
               menuOpen ? 'bg-raised text-ink' : 'text-muted hover:bg-raised hover:text-ink'
             }`}
           >
             <FileSpreadsheet size={13} className={`shrink-0 ${document.hasErrors ? 'text-bad' : 'text-accent'}`} />
-            <span className="truncate">{document.name}</span>
+            <span className="truncate">{document.label ?? document.name}</span>
             <ChevronDown size={12} className={`shrink-0 opacity-70 transition-transform ${menuOpen ? 'rotate-180' : ''}`} />
           </button>
 
@@ -109,7 +111,8 @@ export function TitleBar({
               className="absolute left-0 top-[calc(100%+6px)] z-50 w-72 rounded-lg border border-line bg-surface p-2.5 shadow-xl"
             >
               <div className="px-1">
-                <div className="break-all text-xs font-semibold text-ink">{document.name}</div>
+                <div className="break-all text-xs font-semibold text-ink">{document.label ?? document.name}</div>
+                {document.label && document.name && <div className="mt-0.5 break-all text-[11px] text-muted">{document.name}</div>}
                 {document.hasErrors ? (
                   <div className="mt-1 text-xs text-bad">
                     {document.errorCount ?? 1} error{(document.errorCount ?? 1) === 1 ? '' : 's'} — fix in Excel, then replace.

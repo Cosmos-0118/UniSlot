@@ -128,6 +128,9 @@ pub struct RunLogEntry {
     pub seq: u32,
     pub at: String,
     pub mode: String,
+    /// The name the user gave this change in the desktop app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub batch: Option<u32>,
     pub inputs: Map<String, Value>,

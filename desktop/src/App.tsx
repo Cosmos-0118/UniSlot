@@ -1,9 +1,10 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { CalendarDays, Download, FileInput, GitPullRequestArrow, Palette, Play, TriangleAlert, Users } from 'lucide-react'
+import { CalendarDays, Download, FileInput, GitPullRequestArrow, History, Palette, Play, TriangleAlert, Users } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, pickSnapshotFolder, pickWorkbook } from './api'
 import { ClashesView } from './components/ClashesView'
 import { ExportModal } from './components/ExportModal'
+import { HistoryView } from './components/HistoryView'
 import { ImportView } from './components/ImportView'
 import { LateRectifyView, type ChangeMode, type Pending } from './components/LateRectifyView'
 import { SolvePanel } from './components/SolvePanel'
@@ -14,9 +15,9 @@ import { TitleBar, type DocumentSummary } from './components/TitleBar'
 import { Toaster, useToasts } from './components/Toaster'
 import { Badge } from './components/ui'
 import { applyTheme, initialThemeId } from './themes'
-import type { DataReport, Progress, Settings, Solved, SolveReport, WorkspaceView } from './types'
+import type { DataReport, HistoryState, Progress, Settings, Solved, SolveReport, WorkspaceView } from './types'
 
-type Screen = 'import' | 'solve' | 'timetable' | 'clashes' | 'students' | 'changes'
+type Screen = 'import' | 'solve' | 'timetable' | 'clashes' | 'students' | 'changes' | 'history'
 
 const NAV = [
   { id: 'import', label: 'Import', icon: FileInput, needsTimetable: false },
@@ -25,6 +26,7 @@ const NAV = [
   { id: 'clashes', label: 'Clashes', icon: TriangleAlert, needsTimetable: true },
   { id: 'students', label: 'Students', icon: Users, needsTimetable: true },
   { id: 'changes', label: 'Late & Rectify', icon: GitPullRequestArrow, needsTimetable: true },
+  { id: 'history', label: 'History', icon: History, needsTimetable: false },
 ] as const
 
 const navItem = 'relative flex w-full items-center gap-3 rounded-md px-[11px] py-2 text-left font-medium disabled:opacity-40'
@@ -44,17 +46,31 @@ export default function App() {
   const [solving, setSolving] = useState(false)
   const { toasts, notify, dismiss } = useToasts()
   const [dragging, setDragging] = useState(false)
-  const [exporting, setExporting] = useState(false)
+  /** What the export dialog is saving; a History version or the open timetable. */
+  const [exporting, setExporting] = useState<{ historyId?: string; title?: string } | null>(null)
+  const [history, setHistory] = useState<HistoryState>({ active_id: null, entries: [] })
+  /** A base chosen for Late & Rectify; until then it follows the active version. */
+  const [pickedBase, setPickedBase] = useState<string | null>(null)
   const [changeMode, setChangeMode] = useState<ChangeMode>('late')
   const [pending, setPending] = useState<Pending | null>(null)
 
   useLayoutEffect(() => applyTheme(theme), [theme])
 
+  const baseId = pickedBase ?? view?.active_history_id ?? null
+  const refreshHistory = useCallback(() => api.history().then(setHistory, () => {}), [])
+
+  // A new or newly activated version becomes the base, and a preview against the old one is dropped.
+  useEffect(() => {
+    setPickedBase(null)
+    setPending(null)
+  }, [view?.active_history_id])
+
   useEffect(() => {
     api.workspace().then(setView, () => {})
+    void refreshHistory()
     const unlisten = api.onProgress((p) => setEvents((list) => [...list, p]))
     return () => void unlisten.then((off) => off())
-  }, [])
+  }, [refreshHistory])
 
   /** Runs one backend action, showing its error. Returns whether it succeeded. */
   const attempt = useCallback(async (action: () => Promise<void>) => {
@@ -68,9 +84,11 @@ export default function App() {
       else notify({ tone: 'bad', title: 'Something went wrong', message: String(e) })
       return false
     } finally {
+      // Every operation that changes History goes through here.
+      await refreshHistory()
       setBusy(false)
     }
-  }, [notify])
+  }, [notify, refreshHistory])
 
   const importWorkbook = (path: string) =>
     attempt(async () => {
@@ -91,15 +109,23 @@ export default function App() {
       setScreen('timetable')
     })
 
-  const previewChange = (mode: ChangeMode, path: string) =>
-    attempt(async () => {
-      setPending(null)
+  /** A null path compares the file already on screen with another base. */
+  const previewChange = async (mode: ChangeMode, path: string | null, base: string | null = baseId) => {
+    const done = await attempt(async () => {
+      if (path) setPending(null)
       setPending(
         mode === 'late'
-          ? { mode, preview: await api.previewLate(path) }
-          : { mode, preview: await api.previewRectify(path) },
+          ? { mode, preview: await api.previewLate(path, base) }
+          : { mode, preview: await api.previewRectify(path, base) },
       )
     })
+    if (!done) setPending(null)
+  }
+
+  const chooseBase = (id: string) => {
+    setPickedBase(id === view?.active_history_id ? null : id)
+    if (pending) void previewChange(pending.mode, null, id)
+  }
 
   const show = (result: Solved) => {
     setView(result.view)
@@ -124,16 +150,42 @@ export default function App() {
       notify({ tone: 'good', title: 'Change undone' })
     })
 
-  const solve = async () => {
+  const activate = (id: string) =>
+    attempt(async () => {
+      const next = await api.activateHistory(id)
+      setView(next)
+      setReport(null)
+      setEvents([])
+      notify({ tone: 'good', title: `Now showing #${next.active_version} · ${next.active_name}` })
+    })
+
+  /** Failures are shown inside the version popup, which covers the toasts. */
+  const rename = async (id: string, name: string) => {
+    const next = await api.renameHistory(id, name)
+    setHistory(next)
+    const renamed = next.entries.find((e) => e.id === id)?.name ?? name
+    setView((v) => (v && v.active_history_id === id ? { ...v, active_name: renamed } : v))
+  }
+
+  const rectifyFrom = async (id: string) => {
+    // Late & Rectify needs an open timetable.
+    if (!view && !(await activate(id))) return
+    setPickedBase(id === view?.active_history_id ? null : id)
+    setPending(null)
+    setScreen('changes')
+  }
+
+  const solve = async (name: string) => {
     setSolving(true)
     setEvents([])
     setReport(null)
     const extras = extrasText.split(/[,;\s]+/).filter(Boolean)
-    await attempt(async () => {
-      show(await api.solve({ ...settings, saturday_extra_course_codes: extras }))
+    const done = await attempt(async () => {
+      show(await api.solve({ ...settings, saturday_extra_course_codes: extras }, name))
       notify({ tone: 'good', title: 'Timetable created' })
     })
     setSolving(false)
+    return done
   }
 
   // Dropped files are routed by the screen on show; the ref keeps one stable listener.
@@ -159,7 +211,7 @@ export default function App() {
     return () => void unlisten.then((off) => off())
   }, [])
 
-  const current = view ? screen : screen === 'solve' ? 'solve' : 'import'
+  const current = view || screen === 'solve' || screen === 'history' ? screen : 'import'
   const screenLabel = NAV.find((item) => item.id === current)?.label ?? 'Import'
 
   const chooseWorkbook = async () => {
@@ -187,6 +239,7 @@ export default function App() {
     : view
       ? {
           name: view.source_name,
+          label: view.active_version === null ? undefined : `#${view.active_version} · ${view.active_name}`,
           students: view.metrics.students,
           courses: view.metrics.courses,
           registrations: view.metrics.registrations,
@@ -231,7 +284,7 @@ export default function App() {
               type="button"
               disabled={!view || busy}
               className={`${navItem} bg-accent text-accent-ink hover:brightness-110`}
-              onClick={() => setExporting(true)}
+              onClick={() => setExporting({})}
             >
               <Download size={18} className="shrink-0" />
               <span className={navLabel}>Export</span>
@@ -278,7 +331,7 @@ export default function App() {
                 onImport={() => setScreen('import')}
                 onShowTimetable={() => setScreen('timetable')}
                 onShowClashes={() => setScreen('clashes')}
-                onExport={() => setExporting(true)}
+                onExport={() => setExporting({})}
               />
             )}
             {view && current === 'timetable' && <TimetableView view={view} />}
@@ -287,6 +340,10 @@ export default function App() {
             {view && current === 'changes' && (
               <LateRectifyView
                 view={view}
+                entries={history.entries}
+                baseId={baseId}
+                onBase={chooseBase}
+                onShowHistory={() => setScreen('history')}
                 mode={changeMode}
                 pending={pending}
                 busy={busy}
@@ -301,15 +358,26 @@ export default function App() {
                   const path = await pickWorkbook()
                   if (path) await previewChange(changeMode, path)
                 }}
-                onApplyLate={(strategy) => void applyChange(() => api.applyLate(strategy))}
-                onApplyRectify={() => void applyChange(api.applyRectify)}
+                onApplyLate={(strategy, name) => void applyChange(() => api.applyLate(strategy, name, pending!.preview.base.id))}
+                onApplyRectify={(name) => void applyChange(() => api.applyRectify(name, pending!.preview.base.id))}
                 onUndo={undo}
+              />
+            )}
+            {current === 'history' && (
+              <HistoryView
+                history={history}
+                busy={busy}
+                exporting={exporting !== null}
+                onRename={rename}
+                onActivate={activate}
+                onRectify={(id) => void rectifyFrom(id)}
+                onExport={(entry) => setExporting({ historyId: entry.id, title: `Export #${entry.version} · ${entry.name}` })}
               />
             )}
           </div>
         </main>
       </div>
-      {exporting && <ExportModal onClose={() => setExporting(false)} />}
+      {exporting && <ExportModal {...exporting} onClose={() => setExporting(null)} />}
       <Toaster toasts={toasts} onDismiss={dismiss} />
     </div>
   )

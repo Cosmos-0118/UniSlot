@@ -143,14 +143,13 @@ function Ring({ percent, animate }: { percent: number; animate: boolean }) {
   )
 }
 
-export function ResultSummary({ view, report, onTimetable, onClashes, onExport, onOptions, onAgain }: {
+export function ResultSummary({ view, report, onTimetable, onClashes, onExport, onAgain }: {
   view: WorkspaceView
   report: SolveReport | null
   onTimetable: () => void
   onClashes: () => void
   onExport: () => void
   /** Absent when there is no imported file to solve again. */
-  onOptions?: () => void
   onAgain?: () => void
 }) {
   const m = view.metrics
@@ -202,11 +201,8 @@ export function ResultSummary({ view, report, onTimetable, onClashes, onExport, 
         </Button>
       </div>
 
-      {onAgain && onOptions && (
+      {onAgain && (
         <div className={`flex gap-2 ${enter}`} style={after(1.25)}>
-          <Button variant="ghost" size="sm" onClick={onOptions}>
-            Change options
-          </Button>
           <Button variant="ghost" size="sm" onClick={onAgain}>
             <Play size={13} /> Create again
           </Button>
@@ -240,7 +236,7 @@ export function SolvePanel({
   extrasText: string
   onExtrasText: (v: string) => void
   onSettings: (s: Settings) => void
-  onSolve: () => void
+  onSolve: (name: string) => Promise<boolean>
   onCancel: () => void
   onImport: () => void
   onShowTimetable: () => void
@@ -249,6 +245,7 @@ export function SolvePanel({
 }) {
   const { stage, kernel, phases } = summarise(events)
   const [editing, setEditing] = useState(false)
+  const [name, setName] = useState('')
   const ready = data?.ok ? data : null
 
   if (!ready && !view) {
@@ -269,9 +266,9 @@ export function SolvePanel({
   const graph = events.find((e): e is SearchGraph => e.kind === 'graph') ?? null
   const showOptions = ready !== null && !solving && (!view || editing)
   const best = phases.get(1)?.objective ?? null
-  const create = () => {
+  const create = async () => {
     setEditing(false)
-    onSolve()
+    if (await onSolve(name.trim())) setName('')
   }
 
   return (
@@ -304,7 +301,12 @@ export function SolvePanel({
           {/* Auto margins centre short content without clipping tall content. */}
           <div className={`mx-auto w-full ${showOptions ? 'max-w-2xl' : 'my-auto max-w-4xl'}`}>
             {showOptions && ready ? (
-              <section>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (name.trim()) void create()
+                }}
+              >
                 <h2 className="m-0 border-b border-line pb-2 text-base font-semibold">Saturday options</h2>
                 <div className="divide-y divide-line">
                   <Setting title="Mathematics on Saturday" hint={`Usually means fewer clashes. This file has ${ready.stats.math_courses} mathematics courses.`}>
@@ -335,17 +337,27 @@ export function SolvePanel({
                     />
                   </Setting>
                 </div>
+                <label className="block border-t border-line pt-4">
+                  <span className="font-medium">Timetable name</span>
+                  <input
+                    className={`mt-1.5 w-full ${field}`}
+                    placeholder="e.g. Odd semester, first draft"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                  />
+                </label>
                 <div className="mt-5 flex items-center justify-end gap-2">
                   {view && (
                     <Button variant="ghost" onClick={() => setEditing(false)}>
                       Back to result
                     </Button>
                   )}
-                  <Button variant="primary" onClick={create}>
+                  <Button type="submit" variant="primary" disabled={!name.trim()}>
                     <Play size={15} /> {view ? 'Create again' : 'Create timetable'}
                   </Button>
                 </div>
-              </section>
+              </form>
             ) : (
               view && (
                 <ResultSummary
@@ -354,8 +366,7 @@ export function SolvePanel({
                   onTimetable={onShowTimetable}
                   onClashes={onShowClashes}
                   onExport={onExport}
-                  onOptions={ready ? () => setEditing(true) : undefined}
-                  onAgain={ready ? create : undefined}
+                  onAgain={ready ? () => setEditing(true) : undefined}
                 />
               )
             )}

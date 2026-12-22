@@ -12,7 +12,12 @@ const FILES = [
   { id: 'summary.json', label: 'Summary data', text: 'Totals and proof status' },
 ]
 
-export function ExportModal({ onClose }: { onClose: () => void }) {
+export function ExportModal({ historyId, title = 'Export', onClose }: {
+  /** Exports this History version instead of the open timetable. */
+  historyId?: string
+  title?: string
+  onClose: () => void
+}) {
   const [folder, setFolder] = useState('')
   const [chosen, setChosen] = useState(() => new Set(FILES.map((f) => f.id)))
   const [busy, setBusy] = useState(false)
@@ -20,14 +25,14 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
   const [written, setWritten] = useState<string[] | null>(null)
 
   useEffect(() => {
-    api.defaultExportFolder().then(setFolder, (e) => setError(String(e)))
-  }, [])
+    api.defaultExportFolder(historyId).then(setFolder, (e) => setError(String(e)))
+  }, [historyId])
 
   const run = async () => {
     setBusy(true)
     setError('')
     try {
-      setWritten(await api.exportPack(folder, [...chosen]))
+      setWritten(await api.exportPack(folder, [...chosen], historyId))
     } catch (e) {
       setError(String(e))
     } finally {
@@ -36,7 +41,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal title="Export" onClose={onClose}>
+    <Modal title={title} onClose={onClose}>
       {written ? (
         <div className="space-y-4">
           <Banner tone="good">

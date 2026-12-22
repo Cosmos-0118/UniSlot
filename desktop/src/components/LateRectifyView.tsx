@@ -1,10 +1,10 @@
-import { ArrowRight, FileSpreadsheet, History, Undo2 } from 'lucide-react'
-import { useState } from 'react'
-import type { ChangePreview, LatePreview, OnFull, Preview, RunLogEntry, WorkspaceView } from '../types'
+import { ArrowRight, FileSpreadsheet, GitBranch, Undo2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import type { ChangePreview, HistoryEntry, LatePreview, OnFull, Preview, WorkspaceView } from '../types'
 import { Dropdown } from './Dropdown'
 import { IssueBrowser } from './IssueBrowser'
-import { Popup } from './Popup'
-import { Banner, Button } from './ui'
+import { Banner, Button, field } from './ui'
+import { VersionPicker } from './VersionPicker'
 
 export type ChangeMode = 'late' | 'rectify'
 
@@ -12,9 +12,9 @@ export type Pending =
   | { mode: 'late'; preview: Preview<LatePreview> }
   | { mode: 'rectify'; preview: Preview<ChangePreview> }
 
-const MODES: { id: ChangeMode; label: string; title: string; text: string }[] = [
-  { id: 'late', label: 'Late enrollment', title: 'Add late registrations to your timetable', text: 'Drop an Excel file with just the new rows.' },
-  { id: 'rectify', label: 'Rectification', title: 'Apply corrections to your timetable', text: 'Drop the complete corrected workbook.' },
+const MODES: { id: ChangeMode; label: string; title: string; text: string; example: string }[] = [
+  { id: 'late', label: 'Late enrollment', title: 'Add late registrations to your timetable', text: 'Drop an Excel file with just the new rows.', example: 'e.g. Late enrollment batch 3' },
+  { id: 'rectify', label: 'Rectification', title: 'Apply corrections to your timetable', text: 'Drop the complete corrected workbook.', example: 'e.g. Corrected course codes' },
 ]
 
 const STRATEGIES: { value: OnFull; label: string; tip: string }[] = [
@@ -23,13 +23,6 @@ const STRATEGIES: { value: OnFull; label: string; tip: string }[] = [
   { value: 'park', label: 'Leave unseated', tip: 'Records the registration for staff to resolve later.' },
 ]
 
-const ACTIONS: Record<string, string> = {
-  solve: 'Timetable created',
-  late: 'Late enrollment',
-  rectify: 'Rectification',
-  'fix-course': 'Course changed',
-  'drop-course': 'Course dropped',
-}
 
 /** A total as it is now and as the file would leave it. */
 function Change({ label, now, after }: { label: string; now: number; after: number }) {
@@ -51,48 +44,37 @@ function Change({ label, now, after }: { label: string; now: number; after: numb
 
 const list = (codes: string[]) => codes.slice(0, 6).join(', ') + (codes.length > 6 ? ` and ${codes.length - 6} more` : '')
 
-function HistoryPopup({ log, onClose }: { log: RunLogEntry[]; onClose: () => void }) {
-  return (
-    <Popup title="History" facts={`${log.length} change${log.length === 1 ? '' : 's'}, newest first`} onClose={onClose}>
-      <ul className="m-0 list-none divide-y divide-line p-0">
-        {[...log].reverse().map((e) => (
-          <li key={e.seq} className="py-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="font-semibold">{ACTIONS[e.mode] ?? e.mode}</span>
-              <span className="text-xs text-muted tabular-nums">
-                {new Date(e.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
-              </span>
-            </div>
-            <div className="mt-0.5 text-xs text-muted">
-              {e.red_after} student{e.red_after === 1 ? '' : 's'} with a clash
-              {e.notes.length > 0 && ` \u00b7 ${e.notes.join(' ')}`}
-            </div>
-          </li>
-        ))}
-      </ul>
-    </Popup>
-  )
-}
-
-export function LateRectifyView({ view, mode, pending, busy, dragging, onMode, onChoose, onCancel, onApplyLate, onApplyRectify, onUndo, onShowTimetable }: {
+export function LateRectifyView({ view, entries, baseId, mode, pending, busy, dragging, onBase, onMode, onChoose, onCancel, onApplyLate, onApplyRectify, onUndo, onShowTimetable, onShowHistory }: {
   view: WorkspaceView
+  entries: HistoryEntry[]
+  /** The version the file is applied to. */
+  baseId: string | null
   mode: ChangeMode
   pending: Pending | null
   busy: boolean
   dragging: boolean
+  onBase: (id: string) => void
   onMode: (m: ChangeMode) => void
   onChoose: () => void
   onCancel: () => void
-  onApplyLate: (strategy: OnFull) => void
-  onApplyRectify: () => void
+  onApplyLate: (strategy: OnFull, name: string) => void
+  onApplyRectify: (name: string) => void
   onUndo: () => void
   onShowTimetable: () => void
+  onShowHistory: () => void
 }) {
   const [strategy, setStrategy] = useState<OnFull>('new_section')
-  const [showHistory, setShowHistory] = useState(false)
+  const [name, setName] = useState('')
   const current = pending?.mode === mode ? pending : null
   const info = MODES.find((m) => m.id === mode)!
   const data = current?.preview.data
+  const base = entries.find((e) => e.id === baseId)
+  const latest = entries.at(-1)
+
+  // A name belongs to one previewed file; switching its base keeps it.
+  useEffect(() => {
+    if (!pending) setName('')
+  }, [pending])
 
   let body
   if (data && !data.ok) {
@@ -118,10 +100,10 @@ export function LateRectifyView({ view, mode, pending, busy, dragging, onMode, o
     const late = current.mode === 'late' ? current.preview.changes : null
     const fix = current.mode === 'rectify' ? current.preview.changes : null
     const nothing = late?.additions === 0
-    const students = view.students.length
-    const registrations = view.students.reduce((sum, s) => sum + s.courses.length, 0)
-    const courses = view.courses.length
+    const { students, courses, registrations, id } = current.preview.base
     const added = late?.new_courses ?? fix!.new_courses
+    // Never apply to a base other than the one on screen.
+    const ready = !busy && !nothing && name.trim() !== '' && id === baseId
 
     body = (
       <div className="flex min-h-0 flex-1 overflow-auto px-5 py-4">
@@ -168,18 +150,33 @@ export function LateRectifyView({ view, mode, pending, busy, dragging, onMode, o
             </div>
           )}
 
-          <div className="mt-10 flex justify-center gap-2">
-            <Button onClick={onCancel}>Cancel</Button>
-            <Button variant="primary" disabled={busy || nothing} onClick={() => (late ? onApplyLate(strategy) : onApplyRectify())}>
-              {busy ? 'Working\u2026' : 'Apply to timetable'}
-            </Button>
-          </div>
+          <form
+            className="mt-8"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!ready) return
+              if (late) onApplyLate(strategy, name.trim())
+              else onApplyRectify(name.trim())
+            }}
+          >
+            {!nothing && (
+              <label className="block text-left">
+                <span className="font-semibold">Name this change</span>
+                <input className={`mt-1 w-full ${field}`} placeholder={info.example} value={name} onChange={(e) => setName(e.target.value)} required />
+              </label>
+            )}
+            <div className="mt-4 flex justify-center gap-2">
+              <Button onClick={onCancel}>Cancel</Button>
+              <Button type="submit" variant="primary" disabled={!ready}>
+                {busy ? 'Working\u2026' : 'Apply to timetable'}
+              </Button>
+            </div>
+          </form>
         </div>
       </div>
     )
   } else {
-    const last = view.run_log.at(-1)
-    const change = last && (last.mode === 'late' || last.mode === 'rectify') ? last : null
+    const elsewhere = baseId !== view.active_history_id
     body = (
       <div className="flex min-h-0 flex-1 px-5 pt-1 pb-5">
         <div
@@ -196,12 +193,13 @@ export function LateRectifyView({ view, mode, pending, busy, dragging, onMode, o
             <FileSpreadsheet size={16} /> {busy ? 'Working\u2026' : 'Choose Excel file'}
           </Button>
           <p className="m-0 mt-4 text-xs text-muted">
-            {change
-              ? `${ACTIONS[change.mode]} applied: ${change.registrations_added} added, students with a clash ${change.red_before} \u2192 ${change.red_after}`
+            {base
+              ? `Base: #${base.version} \u00b7 ${base.name} (${base.metrics_after.students} students, ${base.metrics_after.courses} courses)`
               : `Current timetable: ${view.students.length} students, ${view.courses.length} courses`}
             {' \u00b7 '}
-            <button type="button" onClick={onShowTimetable} className="font-semibold text-accent hover:underline">
-              View timetable
+            {/* The timetable screen shows the active version, so another base is looked up in History. */}
+            <button type="button" onClick={elsewhere ? onShowHistory : onShowTimetable} className="font-semibold text-accent hover:underline">
+              {elsewhere ? 'View history' : 'View timetable'}
             </button>
           </p>
         </div>
@@ -225,17 +223,17 @@ export function LateRectifyView({ view, mode, pending, busy, dragging, onMode, o
             </button>
           ))}
         </div>
-        <div className="ml-auto flex gap-2">
-          <Button size="sm" disabled={view.run_log.length === 0} onClick={() => setShowHistory(true)}>
-            <History size={14} /> History
-          </Button>
-          <Button size="sm" disabled={busy || view.undo_depth === 0} onClick={onUndo}>
-            <Undo2 size={14} /> Undo
-          </Button>
-        </div>
+        <VersionPicker entries={entries} value={baseId} activeId={view.active_history_id} disabled={busy} onChange={onBase} />
+        {base && latest && base.id !== latest.id && (
+          <span className="flex items-center gap-1.5 text-xs text-accent">
+            <GitBranch size={13} /> Branching from #{base.version}
+          </span>
+        )}
+        <Button size="sm" className="ml-auto" disabled={busy || view.undo_depth === 0} onClick={onUndo}>
+          <Undo2 size={14} /> Undo
+        </Button>
       </div>
       {body}
-      {showHistory && <HistoryPopup log={view.run_log} onClose={() => setShowHistory(false)} />}
     </div>
   )
 }
