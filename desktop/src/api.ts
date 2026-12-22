@@ -6,10 +6,12 @@ import type {
   DataReport,
   HistoryDetail,
   HistoryState,
+  LateChoices,
   LatePreview,
-  OnFull,
+  NomenclatureRow,
   Preview,
   Progress,
+  RestoreChange,
   Settings,
   Solved,
   WorkspaceView,
@@ -28,19 +30,28 @@ export const api = {
   /** A null `path` compares the last file read with another base version. */
   previewLate: (path: string | null, baseId: string | null) =>
     invoke<Preview<LatePreview>>('preview_late', { path, baseId }),
-  applyLate: (onFull: OnFull, name: string, baseId: string | null) =>
-    invoke<Solved>('apply_late', { onFull, name, baseId }),
+  applyLate: (choices: LateChoices, name: string, baseId: string | null) =>
+    invoke<Solved>('apply_late', { choices, name, baseId }),
   previewRectify: (path: string | null, baseId: string | null) =>
     invoke<Preview<ChangePreview>>('preview_rectify', { path, baseId }),
   applyRectify: (name: string, baseId: string | null) => invoke<Solved>('apply_rectify', { name, baseId }),
   fixCourse: (args: { register: string; from: string; to: string; toTitle?: string; toFaculty?: string; name: string }) =>
     invoke<Solved>('fix_course', args),
   dropCourse: (register: string, code: string, name: string) => invoke<Solved>('drop_course', { register, code, name }),
+  removeStudent: (register: string, name: string) => invoke<Solved>('remove_student', { register, name }),
+  previewRestore: (id: string) => invoke<RestoreChange[]>('preview_restore', { id }),
+  restore: (id: string, changes: string[], name: string) => invoke<Solved>('restore_changes', { id, changes, name }),
   undo: () => invoke<WorkspaceView>('undo'),
   defaultExportFolder: (historyId?: string) => invoke<string>('default_export_folder', { historyId }),
   exportPack: (folder: string, files: string[], historyId?: string) =>
     invoke<string[]>('export_pack', { folder, files, historyId }),
+  exportCourses: (folder: string, codes: string[], historyId?: string) =>
+    invoke<string[]>('export_courses', { folder, codes, historyId }),
   openFolder: (path: string) => invoke<void>('open_folder', { path }),
+  nomenclature: () => invoke<NomenclatureRow[]>('list_nomenclature'),
+  saveNomenclature: (program: string, short: string) => invoke<NomenclatureRow[]>('save_nomenclature', { program, short }),
+  removeNomenclature: (program: string) => invoke<NomenclatureRow[]>('remove_nomenclature', { program }),
+  importNomenclature: (path: string) => invoke<{ added: number; rows: NomenclatureRow[] }>('import_nomenclature', { path }),
   onProgress: (handler: (p: Progress) => void) => listen<Progress>('solve-progress', (e) => handler(e.payload)),
 }
 

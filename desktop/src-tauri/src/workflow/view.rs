@@ -224,12 +224,14 @@ pub fn build(snapshot: &Snapshot, undo_depth: usize) -> WorkspaceView {
             }
         }
     }
+    let unseated = snapshot.unseated();
     let students: Vec<StudentView> = snapshot
         .students
         .values()
         .map(|student| {
             let mut per_day = [0u32; 6];
-            for code in &student.enrolled_courses {
+            let attends = |code: &str| !unseated.contains(&(student.register_number.as_str(), code));
+            for code in student.enrolled_courses.iter().filter(|c| attends(c)) {
                 if let Some(&d) = course_days.get(code) {
                     per_day[d.min(5) as usize] += 1;
                 }
@@ -247,7 +249,7 @@ pub fn build(snapshot: &Snapshot, undo_depth: usize) -> WorkspaceView {
                             .map(|s| s.to_string())
                             .unwrap_or_default(),
                         day,
-                        clash: day.is_some_and(|d| per_day[d.min(5) as usize] > 1),
+                        clash: attends(code) && day.is_some_and(|d| per_day[d.min(5) as usize] > 1),
                     }
                 })
                 .collect();

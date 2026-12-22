@@ -30,6 +30,21 @@ pub fn build(snapshot: &Snapshot, view: &WorkspaceView) -> Result<Workbook, Xlsx
     Ok(book)
 }
 
+/// The timetable sheets alone, for a `view` narrowed to some courses.
+pub fn build_filtered(snapshot: &Snapshot, view: &WorkspaceView) -> Result<Workbook, XlsxError> {
+    let mut book = Workbook::new();
+    let late: HashSet<(&str, &str)> = snapshot
+        .late_enrollments
+        .iter()
+        .map(|l| (l.register_number.as_str(), l.course_code.as_str()))
+        .collect();
+    main_sheet(&mut book, view)?;
+    details_sheet(&mut book, view)?;
+    program_sheet(&mut book, view)?;
+    students_sheet(&mut book, view, &late)?;
+    Ok(book)
+}
+
 fn section_label(r: &ScheduleRow) -> String {
     if r.split {
         format!("Section {}", r.section_number)

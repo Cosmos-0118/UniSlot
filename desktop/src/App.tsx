@@ -1,5 +1,5 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { CalendarDays, Download, FileInput, GitPullRequestArrow, History, Palette, Play, TriangleAlert, Users } from 'lucide-react'
+import { CalendarDays, Download, FileInput, GitPullRequestArrow, History, Palette, Tags, Play, TriangleAlert, Users } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, pickSnapshotFolder, pickWorkbook } from './api'
 import { ClashesView } from './components/ClashesView'
@@ -7,6 +7,7 @@ import { ExportModal } from './components/ExportModal'
 import { HistoryView } from './components/HistoryView'
 import { ImportView } from './components/ImportView'
 import { LateRectifyView, type ChangeMode, type Pending } from './components/LateRectifyView'
+import { NomenclatureView } from './components/NomenclatureView'
 import { SolvePanel } from './components/SolvePanel'
 import { StudentsView } from './components/StudentsView'
 import { ThemeMenu } from './components/ThemeMenu'
@@ -15,9 +16,9 @@ import { TitleBar, type DocumentSummary } from './components/TitleBar'
 import { Toaster, useToasts } from './components/Toaster'
 import { Badge } from './components/ui'
 import { applyTheme, initialThemeId } from './themes'
-import type { DataReport, HistoryState, Progress, Settings, Solved, SolveReport, WorkspaceView } from './types'
+import type { DataReport, HistoryState, NomenclatureRow, Progress, Settings, Solved, SolveReport, WorkspaceView } from './types'
 
-type Screen = 'import' | 'solve' | 'timetable' | 'clashes' | 'students' | 'changes' | 'history'
+type Screen = 'import' | 'solve' | 'timetable' | 'clashes' | 'students' | 'changes' | 'history' | 'names'
 
 const NAV = [
   { id: 'import', label: 'Import', icon: FileInput, needsTimetable: false },
@@ -27,6 +28,7 @@ const NAV = [
   { id: 'students', label: 'Students', icon: Users, needsTimetable: true },
   { id: 'changes', label: 'Late & Rectify', icon: GitPullRequestArrow, needsTimetable: true },
   { id: 'history', label: 'History', icon: History, needsTimetable: false },
+  { id: 'names', label: 'Nomenclature', icon: Tags, needsTimetable: false },
 ] as const
 
 const navItem = 'relative flex w-full items-center gap-3 rounded-md px-[11px] py-2 text-left font-medium disabled:opacity-40'
@@ -53,6 +55,7 @@ export default function App() {
   const [pickedBase, setPickedBase] = useState<string | null>(null)
   const [changeMode, setChangeMode] = useState<ChangeMode>('late')
   const [pending, setPending] = useState<Pending | null>(null)
+  const [names, setNames] = useState<NomenclatureRow[]>([])
 
   useLayoutEffect(() => applyTheme(theme), [theme])
 
@@ -188,6 +191,25 @@ export default function App() {
     return done
   }
 
+  /** Short names show on the timetable, so it is read again after every change. */
+  const changeNames = (action: () => Promise<NomenclatureRow[]>) =>
+    attempt(async () => {
+      setNames(await action())
+      if (view) setView(await api.workspace())
+    })
+
+  const importNames = (path: string) =>
+    changeNames(async () => {
+      const { added, rows } = await api.importNomenclature(path)
+      notify({ tone: 'good', title: `Imported ${added} short name${added === 1 ? '' : 's'}` })
+      return rows
+    })
+
+  // The list marks the programs in the open timetable, so it follows the active version.
+  useEffect(() => {
+    if (screen === 'names') api.nomenclature().then(setNames, () => {})
+  }, [screen, view?.active_history_id])
+
   // Dropped files are routed by the screen on show; the ref keeps one stable listener.
   const onDrop = useRef((_path: string) => {})
   onDrop.current = (path: string) => {
@@ -196,7 +218,8 @@ export default function App() {
     if (!lower.endsWith('.xlsx')) {
       if (lower.endsWith('.json') || !/\.[a-z0-9]{1,5}$/.test(lower)) void openSaved(path)
       else notify({ tone: 'bad', title: 'Unsupported file', message: 'Drop an .xlsx workbook or a saved UniSlot folder.' })
-    } else if (screen === 'changes' && view) void previewChange(changeMode, path)
+    } else if (screen === 'names') void importNames(path)
+    else if (screen === 'changes' && view) void previewChange(changeMode, path)
     else void importWorkbook(path)
   }
 
@@ -211,7 +234,7 @@ export default function App() {
     return () => void unlisten.then((off) => off())
   }, [])
 
-  const current = view || screen === 'solve' || screen === 'history' ? screen : 'import'
+  const current = view || screen === 'solve' || screen === 'history' || screen === 'names' ? screen : 'import'
   const screenLabel = NAV.find((item) => item.id === current)?.label ?? 'Import'
 
   const chooseWorkbook = async () => {
@@ -256,7 +279,7 @@ export default function App() {
         onChooseWorkbook={() => void chooseWorkbook()}
         onOpenFolder={() => void openFolder()}
       />
-      <div className="relative flex min-h-0 flex-1 pl-16">
+      <div className="relative flex min-h-0 flex-1 overflow-clip pl-16">
         <nav className="group absolute inset-y-0 left-0 z-30 flex w-16 flex-col gap-1 overflow-hidden border-r border-line bg-chrome p-3 transition-[width,box-shadow] duration-150 hover:w-56 hover:shadow-2xl has-[:focus-visible]:w-56 has-[:focus-visible]:shadow-2xl data-open:w-56 data-open:shadow-2xl" data-open={pickingTheme || undefined}>
           {NAV.map(({ id, label, icon: Icon, needsTimetable }) => (
             <button
@@ -334,8 +357,18 @@ export default function App() {
                 onExport={() => setExporting({})}
               />
             )}
-            {view && current === 'timetable' && <TimetableView view={view} />}
+            {view && current === 'timetable' && <TimetableView view={view} busy={busy} onApply={apply} />}
             {view && current === 'clashes' && <ClashesView view={view} />}
+            {current === 'names' && (
+              <NomenclatureView
+                rows={names}
+                busy={busy}
+                dragging={dragging}
+                onSave={(program, short) => changeNames(() => api.saveNomenclature(program, short))}
+                onRemove={(program) => void changeNames(() => api.removeNomenclature(program))}
+                onImport={() => void pickWorkbook().then((path) => (path ? importNames(path) : null))}
+              />
+            )}
             {view && current === 'students' && <StudentsView view={view} busy={busy} onApply={apply} onUndo={undo} />}
             {view && current === 'changes' && (
               <LateRectifyView
@@ -358,7 +391,7 @@ export default function App() {
                   const path = await pickWorkbook()
                   if (path) await previewChange(changeMode, path)
                 }}
-                onApplyLate={(strategy, name) => void applyChange(() => api.applyLate(strategy, name, pending!.preview.base.id))}
+                onApplyLate={(choices, name) => void applyChange(() => api.applyLate(choices, name, pending!.preview.base.id))}
                 onApplyRectify={(name) => void applyChange(() => api.applyRectify(name, pending!.preview.base.id))}
                 onUndo={undo}
               />
@@ -371,6 +404,7 @@ export default function App() {
                 onRename={rename}
                 onActivate={activate}
                 onRectify={(id) => void rectifyFrom(id)}
+                onRestore={(id, changes, name) => apply(() => api.restore(id, changes, name))}
                 onExport={(entry) => setExporting({ historyId: entry.id, title: `Export #${entry.version} · ${entry.name}` })}
               />
             )}

@@ -51,10 +51,12 @@ pub fn build_problem(snapshot: &Snapshot, pins: &BTreeMap<String, u8>) -> Proble
     let faculty = teaching.into_values().filter(|s| s.len() > 1).map(|s| s.into_iter().collect()).collect();
 
     let mut groups: BTreeMap<Vec<usize>, u64> = BTreeMap::new();
-    for student in snapshot.students.values() {
+    let unseated = snapshot.unseated();
+    for (register, student) in &snapshot.students {
         let courses: BTreeSet<usize> = student
             .enrolled_courses
             .iter()
+            .filter(|c| !unseated.contains(&(register.as_str(), c.as_str())))
             .filter_map(|c| index.get(c.as_str()).copied())
             .collect();
         if courses.len() > 1 {

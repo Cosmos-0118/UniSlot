@@ -1,17 +1,17 @@
 //! Tauri IPC surface. All heavy work runs off the UI thread.
 
-use crate::domain::Snapshot;
+use crate::domain::{nomenclature, Snapshot};
 use crate::excel::reader::{self, DataReport, ParsedWorkbook};
 use crate::solver::{audit, Progress, SolveOptions};
 use crate::workflow::edit::{self, FixRequest};
 use crate::workflow::history_store::{clean_name, HistoryDetail, HistoryState, HistoryStore, NewVersion};
-use crate::workflow::late::{self, LatePreview, OnFull};
+use crate::workflow::late::{self, LateChoices, LatePreview};
 use crate::workflow::schedule::{SolveContext, SolveReport};
 use crate::workflow::solve::{self, ChangePreview, Settings};
 use crate::workflow::view::{self, WorkspaceView};
-use crate::workflow::store;
+use crate::workflow::{restore, store};
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -132,6 +132,72 @@ fn with_context<T>(app: &AppHandle, cancel: &AtomicBool, work: impl FnOnce(&Solv
         let _ = app.emit(PROGRESS_EVENT, progress);
     };
     work(&SolveContext { options: SolveOptions::default(), on_progress: &emit, cancel })
+}
+
+fn nomenclature_file(app: &AppHandle) -> Result<PathBuf, String> {
+    let folder = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    Ok(folder.join("nomenclature.json"))
+}
+
+fn nomenclature_rows(workspace: &Mutex<Workspace>) -> Vec<nomenclature::Row> {
+    let ws = lock(workspace);
+    let programs: BTreeSet<&str> =
+        ws.snapshot.iter().flat_map(|s| s.students.values()).map(|s| s.program.as_str()).collect();
+    nomenclature::rows(&programs)
+}
+
+#[tauri::command]
+pub async fn list_nomenclature(state: State<'_, AppState>) -> Result<Vec<nomenclature::Row>, String> {
+    run(&state, |workspace, _| Ok(nomenclature_rows(&workspace))).await
+}
+
+#[tauri::command]
+pub async fn save_nomenclature(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    program: String,
+    short: String,
+) -> Result<Vec<nomenclature::Row>, String> {
+    let file = nomenclature_file(&app)?;
+    run(&state, move |workspace, _| {
+        nomenclature::save(&file, &[nomenclature::Entry { program, short }])?;
+        Ok(nomenclature_rows(&workspace))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn remove_nomenclature(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    program: String,
+) -> Result<Vec<nomenclature::Row>, String> {
+    let file = nomenclature_file(&app)?;
+    run(&state, move |workspace, _| {
+        nomenclature::remove(&file, &program)?;
+        Ok(nomenclature_rows(&workspace))
+    })
+    .await
+}
+
+#[derive(Serialize)]
+pub struct Imported {
+    added: usize,
+    rows: Vec<nomenclature::Row>,
+}
+
+#[tauri::command]
+pub async fn import_nomenclature(app: AppHandle, state: State<'_, AppState>, path: String) -> Result<Imported, String> {
+    let file = nomenclature_file(&app)?;
+    run(&state, move |workspace, _| {
+        let entries: Vec<nomenclature::Entry> = reader::read_nomenclature(Path::new(&path))?
+            .into_iter()
+            .map(|(program, short)| nomenclature::Entry { program, short })
+            .collect();
+        nomenclature::save(&file, &entries)?;
+        Ok(Imported { added: entries.len(), rows: nomenclature_rows(&workspace) })
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -376,14 +442,14 @@ pub async fn apply_rectify(
 pub async fn apply_late(
     app: AppHandle,
     state: State<'_, AppState>,
-    on_full: OnFull,
+    choices: LateChoices,
     name: String,
     base_id: Option<String>,
 ) -> Result<Solved, String> {
     let name = clean_name(&name)?;
     run(&state, move |workspace, cancel| {
         let (parent, old, parsed) = pending(&workspace, base_id)?;
-        let (next, report) = with_context(&app, &cancel, |ctx| late::apply(&old, &parsed, on_full, ctx))?;
+        let (next, report) = with_context(&app, &cancel, |ctx| late::apply(&old, &parsed, &choices, ctx))?;
         finish(&workspace, &name, "late", parent, &old, next, report)
     })
     .await
@@ -427,6 +493,47 @@ pub async fn drop_course(
     .await
 }
 
+#[tauri::command]
+pub async fn remove_student(state: State<'_, AppState>, register: String, name: String) -> Result<Solved, String> {
+    let name = clean_name(&name)?;
+    run(&state, move |workspace, _| {
+        let (parent, old) = lock(&workspace).base(None)?;
+        let next = edit::remove_student(&old, &register)?;
+        finish(&workspace, &name, "remove-student", parent, &old, next, None)
+    })
+    .await
+}
+
+/// What differs between History version `id` and the open timetable.
+#[tauri::command]
+pub async fn preview_restore(state: State<'_, AppState>, id: String) -> Result<Vec<restore::Change>, String> {
+    run(&state, move |workspace, _| {
+        let ws = lock(&workspace);
+        restore::changes(&ws.store.load_snapshot(&id)?, ws.current()?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn restore_changes(
+    state: State<'_, AppState>,
+    id: String,
+    changes: Vec<String>,
+    name: String,
+) -> Result<Solved, String> {
+    let name = clean_name(&name)?;
+    run(&state, move |workspace, _| {
+        let (parent, old, earlier) = {
+            let ws = lock(&workspace);
+            let (parent, old) = ws.base(None)?;
+            (parent, old, ws.store.load_snapshot(&id)?)
+        };
+        let next = restore::restore(&earlier, &old, &changes)?;
+        finish(&workspace, &name, "restore", parent, &old, next, None)
+    })
+    .await
+}
+
 /// Goes back to the version this one was made from, keeping both in History.
 #[tauri::command]
 pub async fn undo(state: State<'_, AppState>) -> Result<WorkspaceView, String> {
@@ -463,6 +570,21 @@ pub async fn export_pack(
         let snapshot = lock(&workspace).chosen(history_id)?;
         let written = store::export(&snapshot, &PathBuf::from(folder), &files)?;
         Ok(written.iter().map(|p| p.to_string_lossy().into_owned()).collect())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn export_courses(
+    state: State<'_, AppState>,
+    folder: String,
+    codes: Vec<String>,
+    history_id: Option<String>,
+) -> Result<Vec<String>, String> {
+    run(&state, move |workspace, _| {
+        let snapshot = lock(&workspace).chosen(history_id)?;
+        let written = store::export_courses(&snapshot, &PathBuf::from(folder), &codes)?;
+        Ok(vec![written.to_string_lossy().into_owned()])
     })
     .await
 }

@@ -9,6 +9,10 @@ const LINKS_PER_NODE = 2
 const MAX_CLASH_LINES = 26
 const PULSES = 9
 const DUST = 150
+/** Milliseconds a resolved clash stays lit, and the gap between one line clearing and the next. */
+const HEAL_MS = 1400
+const HEAL_STAGGER_MS = 90
+const NOTE_MS = 2200
 
 interface Node {
   x: number
@@ -23,6 +27,8 @@ interface Edge {
   a: number
   b: number
   clash: boolean
+  /** When this clash starts to clear, if it has been picked to. */
+  healAt?: number
 }
 
 interface Pulse {
@@ -141,16 +147,17 @@ const ease = (t: number) => t * t * (3 - 2 * t)
 
 /**
  * The clash graph being searched: dots are courses, lines are shared students, and red lines are pairs that
- * share a day in the starting timetable. The travelling lights are decoration; `best` ripples when it changes.
+ * share a day in the starting timetable. As `saved` grows, a matching share of red lines clears. The share is
+ * real but the choice of lines is illustrative: the solver does not report which clashes it resolved.
+ * The travelling lights are decoration.
  */
-export function SearchNetwork({ graph, best }: { graph: SearchGraph | null; best: number | null }) {
+export function SearchNetwork({ graph, saved, clashing }: { graph: SearchGraph | null; saved: number; clashing: number }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const ripple = useRef(0)
+  const score = useRef({ saved, clashing })
 
   useEffect(() => {
-    if (best !== null) ripple.current = performance.now()
-  }, [best])
-
+    score.current = { saved, clashing }
+  }, [saved, clashing])
   useEffect(() => {
     const el = canvas.current
     const ctx = el?.getContext('2d')
@@ -174,6 +181,8 @@ export function SearchNetwork({ graph, best }: { graph: SearchGraph | null; best
     const born = performance.now()
     let previous = born
     let frame = 0
+    let seen = score.current.saved
+    const note = { students: 0, at: -Infinity }
 
     const draw = (now: number) => {
       // A frame can land after React removes the canvas but before the cleanup runs; it has no styles then.
@@ -194,6 +203,7 @@ export function SearchNetwork({ graph, best }: { graph: SearchGraph | null; best
       const accent = style.getPropertyValue('--accent')
       const bad = style.getPropertyValue('--bad')
       const ink = style.getPropertyValue('--ink')
+      const good = style.getPropertyValue('--good')
       let sprite = sprites.get(accent)
       if (!sprite) sprites.set(accent, (sprite = halo(accent)))
 
@@ -228,8 +238,41 @@ export function SearchNetwork({ graph, best }: { graph: SearchGraph | null; best
         ctx.fill()
       }
 
-      for (const { a, b, clash } of edges) {
+      const gained = score.current.saved - seen
+      seen = score.current.saved
+      if (!still && gained > 0) {
+        const red = edges.filter((e) => e.clash && e.healAt === undefined)
+        const share = gained / (gained + score.current.clashing)
+        const count = Math.min(red.length, Math.max(1, Math.round(red.length * share)))
+        for (let i = 0; i < count; i++) {
+          const [edge] = red.splice(Math.floor(Math.random() * red.length), 1)
+          edge.healAt = now + i * HEAL_STAGGER_MS
+        }
+        // Improvements arriving while the note is still up add to it.
+        note.students = now - note.at < NOTE_MS ? note.students + gained : gained
+        note.at = now
+      }
+
+      for (const edge of edges) {
+        const { a, b } = edge
         const near = (at[a].near + at[b].near) / 2
+        let clash = edge.clash
+        if (edge.healAt !== undefined && now >= edge.healAt) {
+          if (clash) {
+            edge.clash = clash = false
+            nodes[a].glow = nodes[b].glow = 1
+          }
+          const lit = 1 - (now - edge.healAt) / HEAL_MS
+          if (lit > 0) {
+            ctx.strokeStyle = good
+            ctx.globalAlpha = lit * appear
+            ctx.lineWidth = 1 + 2 * lit
+            ctx.beginPath()
+            ctx.moveTo(at[a].x, at[a].y)
+            ctx.lineTo(at[b].x, at[b].y)
+            ctx.stroke()
+          }
+        }
         ctx.strokeStyle = clash ? bad : accent
         ctx.globalAlpha = (clash ? 0.18 + 0.55 * near * near : 0.04 + 0.26 * near * near) * appear
         ctx.lineWidth = 0.5 + 0.7 * near
@@ -306,14 +349,14 @@ export function SearchNetwork({ graph, best }: { graph: SearchGraph | null; best
         n.glow = Math.max(0, n.glow - dt * 0.7)
       }
 
-      const age = (now - ripple.current) / 1800
-      if (!still && ripple.current && age >= 0 && age < 1) {
-        ctx.globalAlpha = 0.3 * (1 - age)
-        ctx.strokeStyle = accent
-        ctx.lineWidth = 1.5
-        ctx.beginPath()
-        ctx.ellipse(width / 2, height / 2, spreadX * 1.5 * ease(age), spreadY * 1.25 * ease(age), 0, 0, Math.PI * 2)
-        ctx.stroke()
+      const shown = (now - note.at) / NOTE_MS
+      if (shown < 1) {
+        ctx.globalAlpha = Math.min(1, shown * 8, (1 - shown) * 3)
+        ctx.fillStyle = good
+        ctx.font = '600 13px "Segoe UI", sans-serif'
+        ctx.textAlign = 'center'
+        ctx.fillText(`−${note.students} ${note.students === 1 ? 'student' : 'students'} clashing`, width / 2, height - 10 - 6 * ease(shown))
+        ctx.textAlign = 'start'
       }
       ctx.globalAlpha = 1
       if (!still) frame = requestAnimationFrame(draw)

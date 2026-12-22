@@ -52,8 +52,8 @@ export function VersionPicker({ entries, value, activeId, disabled, onChange }: 
         }`}
       >
         <span className="shrink-0 text-muted">Base</span>
-        {current && <span className="shrink-0 font-mono text-xs text-muted tabular-nums">#{current.version}</span>}
         <span className="min-w-0 flex-1 truncate font-medium">{current?.name ?? 'No saved versions'}</span>
+        {current && <span className="shrink-0 rounded-md bg-raised px-1.5 text-[11px] leading-5 font-semibold text-muted tabular-nums">#{current.version}</span>}
         <ChevronDown size={14} className="shrink-0 text-muted" />
       </button>
       {open && (

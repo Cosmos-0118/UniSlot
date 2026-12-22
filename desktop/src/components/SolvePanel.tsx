@@ -20,6 +20,9 @@ function summarise(events: Progress[]) {
   let stage = ''
   let kernel: Extract<Progress, { kind: 'kernel' }>['stats'] | null = null
   const current = new Map<1 | 2, { objective: number | null; bound: number | null }>()
+  // Students freed from a clash by better solutions. Only drops within one component count:
+  // the running total also rises as further components report in.
+  let saved = 0
   for (const e of events) {
     if (e.kind === 'stage') stage = e.message
     else if (e.kind === 'kernel') kernel = e.stats
@@ -41,6 +44,9 @@ function summarise(events: Progress[]) {
       if (!p) continue
       const now = current.get(e.phase)!
       if (e.kind === 'incumbent') {
+        if (e.phase === 1 && e.objective !== null && now.objective !== null) {
+          saved += Math.max(0, Math.round(now.objective - e.objective))
+        }
         now.objective = e.objective ?? now.objective
         now.bound = e.bound
       } else {
@@ -54,7 +60,7 @@ function summarise(events: Progress[]) {
       p.bound = now.bound === null ? p.bound : p.total + now.bound
     }
   }
-  return { stage, kernel, phases }
+  return { stage, kernel, phases, saved }
 }
 
 /** One column of the stepper under the network. */
@@ -243,7 +249,7 @@ export function SolvePanel({
   onShowClashes: () => void
   onExport: () => void
 }) {
-  const { stage, kernel, phases } = summarise(events)
+  const { stage, kernel, phases, saved } = summarise(events)
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState('')
   const ready = data?.ok ? data : null
@@ -265,7 +271,6 @@ export function SolvePanel({
 
   const graph = events.find((e): e is SearchGraph => e.kind === 'graph') ?? null
   const showOptions = ready !== null && !solving && (!view || editing)
-  const best = phases.get(1)?.objective ?? null
   const create = async () => {
     setEditing(false)
     if (await onSolve(name.trim())) setName('')
@@ -285,10 +290,14 @@ export function SolvePanel({
             <p className="m-0 text-muted">{stage || 'Starting'}…</p>
           </div>
           <div className="min-h-0 flex-1">
-            <SearchNetwork graph={graph} best={best === null ? null : (kernel?.guaranteed_red ?? 0) + best} />
+            <SearchNetwork
+              graph={graph}
+              saved={saved}
+              clashing={(kernel?.guaranteed_red ?? 0) + (phases.get(1)?.objective ?? 0)}
+            />
           </div>
           <p className="m-0 h-4 text-center text-xs text-muted">
-            {graph && 'Dots are your busiest courses, lines are shared students. Red lines clash in the starting timetable.'}
+            {graph && 'Dots are your busiest courses, lines are shared students. Red lines are clashes, clearing as the search improves.'}
           </p>
           <ol className="m-0 mx-auto mt-4 grid w-full max-w-3xl list-none grid-cols-3 border-t border-line p-0 pt-4">
             <PhaseRow title="Fewest students with a clash" state={phases.get(1)} running offset={kernel?.guaranteed_red} />

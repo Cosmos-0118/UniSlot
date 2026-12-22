@@ -170,14 +170,15 @@ export interface Solved {
   report: SolveReport | null
 }
 
-export type OnFull = 'new_section' | 'fit' | 'park'
+export type OnFull = 'new_section' | 'equalize' | 'buffer' | 'fit' | 'park'
 
 export interface LatePreview {
   full_workbook: boolean
   additions: number
   new_students: number
   new_courses: string[]
-  full_courses: { course_code: string; incoming: number; free_seats: number }[]
+  full_courses: { course_code: string; incoming: number; free_seats: number; sections: { students: number; capacity: number }[] }[]
+  clashes: LateClash[]
   ignored_removals: number
 }
 
@@ -306,4 +307,35 @@ export interface BaseSummary {
   courses: number
   registrations: number
   red_students: number
+}
+
+export interface RestoreChange {
+  id: string
+  register_number: string
+  name: string
+  lost: string | null
+  gained: string | null
+}
+
+export interface LateClash {
+  register_number: string
+  name: string
+  day: number
+  courses: string[]
+  late_courses: string[]
+  /** Everything the file adds for this student. */
+  all_late: string[]
+}
+
+export interface LateChoices {
+  on_full: OnFull
+  full: Record<string, OnFull>
+  clashes: Record<string, { choice: 'unseat'; courses: string[] } | { choice: 'park' }>
+}
+
+export interface NomenclatureRow {
+  program: string
+  short: string
+  source: 'built_in' | 'custom' | 'guessed'
+  in_timetable: boolean
 }

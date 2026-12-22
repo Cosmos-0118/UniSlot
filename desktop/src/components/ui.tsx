@@ -106,22 +106,34 @@ export function SearchBox({ value, onChange, placeholder, className = '' }: {
 }
 
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** A small task dialog: a title, an optional line saying what it acts on, and the form. */
+export function Modal({ title, facts, popout, onClose, children }: {
+  title: string
+  facts?: ReactNode
+  /** Lets a suggestion list hang past the dialog instead of scrolling inside it. */
+  popout?: boolean
+  onClose: () => void
+  children: ReactNode
+}) {
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    // A control that used Escape itself marks the event handled.
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && onClose()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/45 p-4">
-      <div role="dialog" aria-modal="true" aria-label={title} className="flex max-h-full w-full max-w-lg flex-col rounded-xl border border-line bg-surface shadow-2xl">
-        <div className="flex items-center justify-between border-b border-line px-5 py-3">
-          <h2 className="m-0 text-base font-semibold">{title}</h2>
-          <Button variant="ghost" aria-label="Close" onClick={onClose}>
-            <X size={16} />
-          </Button>
-        </div>
-        <div className="overflow-auto p-5">{children}</div>
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-4">
+      <div role="dialog" aria-modal="true" aria-label={title} className="flex max-h-full w-full max-w-lg flex-col rounded-2xl border border-line bg-surface shadow-2xl">
+        <header className="flex items-start gap-3 border-b border-line px-6 pt-4 pb-3">
+          <div className="min-w-0 flex-1">
+            <h2 className="m-0 text-base leading-snug font-semibold">{title}</h2>
+            {facts && <p className="m-0 mt-0.5 truncate text-xs text-muted">{facts}</p>}
+          </div>
+          <button type="button" aria-label="Close" onClick={onClose} className="-mt-1 -mr-2 rounded-lg p-1.5 text-muted hover:bg-raised hover:text-ink">
+            <X size={17} />
+          </button>
+        </header>
+        <div className={`px-6 pt-4 pb-5 ${popout ? '' : 'overflow-auto'}`}>{children}</div>
       </div>
     </div>
   )

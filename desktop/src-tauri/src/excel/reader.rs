@@ -287,6 +287,31 @@ fn map_columns(headers: &[String]) -> HashMap<&'static str, usize> {
     columns
 }
 
+/// Program and short-name pairs from the first sheet's `Courses Offered` and `Nomenclature` columns.
+pub fn read_nomenclature(path: &std::path::Path) -> Result<Vec<(String, String)>, String> {
+    let failed = |e: &dyn std::fmt::Display| format!("The file could not be read as an Excel workbook: {e}");
+    let bytes = std::fs::read(path).map_err(|e| failed(&e))?;
+    let mut workbook = open_workbook_auto_from_rs(Cursor::new(bytes)).map_err(|e| failed(&e))?;
+    let sheet = workbook.worksheet_range_at(0).ok_or("The workbook has no sheets.")?.map_err(|e| failed(&e))?;
+    let mut columns = None;
+    let mut out = Vec::new();
+    for row in sheet.rows() {
+        let cells: Vec<String> = row.iter().map(|c| cell_text(c).trim().to_string()).collect();
+        let Some((program, short)) = columns else {
+            let find = |names: &[&str]| cells.iter().position(|c| names.contains(&c.to_lowercase().as_str()));
+            columns = find(&["courses offered", "program", "programme"]).zip(find(&["nomenclature", "short name"]));
+            continue;
+        };
+        match (cells.get(program), cells.get(short)) {
+            (Some(p), Some(s)) if !p.is_empty() && !s.is_empty() => out.push((p.clone(), s.clone())),
+            _ => {}
+        }
+    }
+    if out.is_empty() {
+        return Err("No rows found. The sheet needs 'Courses Offered' and 'Nomenclature' columns.".into());
+    }
+    Ok(out)
+}
 fn cell_text(cell: &Data) -> String {
     match cell {
         Data::Empty | Data::Error(_) => String::new(),

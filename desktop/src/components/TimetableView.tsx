@@ -1,22 +1,29 @@
-import { CalendarDays, ChevronDown, ChevronUp } from 'lucide-react'
+import { ArrowRightLeft, CalendarDays, ChevronDown, ChevronUp, Trash2 } from 'lucide-react'
 import { Fragment, useDeferredValue, useMemo, useState } from 'react'
-import { DAY_NAMES, type ScheduleRow, type WorkspaceView } from '../types'
+import { DAY_NAMES, type ScheduleRow, type Solved, type WorkspaceView } from '../types'
 import { Dropdown } from './Dropdown'
+import { EditDialog, type Edit } from './EditDialog'
 import { DAY_HUES, DisciplineIcon, hue } from './discipline'
 import { SectionPopup } from './SectionPopup'
-import { Empty, SearchBox } from './ui'
+import { Button, Empty, SearchBox } from './ui'
 
 type Sort = { by: 'students' | 'course'; asc: boolean }
 
 const programsOf = (row: ScheduleRow) => row.programs.split(', ').filter(Boolean)
 
-export function TimetableView({ view }: { view: WorkspaceView }) {
+export function TimetableView({ view, busy, onApply }: {
+  view: WorkspaceView
+  busy: boolean
+  onApply: (action: () => Promise<Solved>) => Promise<boolean>
+}) {
+  const [edit, setEdit] = useState<(Edit & { register: string }) | null>(null)
   const [query, setQuery] = useState('')
   const [program, setProgram] = useState('')
   const [chosenDay, setDay] = useState<number | null>(0)
   const [sort, setSort] = useState<Sort>({ by: 'students', asc: false })
   const [openId, setOpenId] = useState<string | null>(null)
   const opened = view.schedule.find((r) => r.section_id === openId)
+  const editing = view.students.find((s) => s.register_number === edit?.register)
   const deferred = useDeferredValue(query.trim().toLowerCase())
 
   const days = DAY_NAMES.map((name, day) => ({ name, day })).filter(({ day }) => day < 5 || view.saturday_open)
@@ -143,7 +150,36 @@ export function TimetableView({ view }: { view: WorkspaceView }) {
           </>
         )}
       </section>
-      {opened && <SectionPopup section={opened} students={view.students} onClose={() => setOpenId(null)} />}
+      {/* The edit dialog takes the popup's place, and the popup returns when it closes. */}
+      {opened && !edit && (
+        <SectionPopup
+          section={opened}
+          students={view.students}
+          onClose={() => setOpenId(null)}
+          actions={(register) => (
+            <>
+              <Button size="sm" variant="ghost" disabled={busy} aria-label="Change course" title="Change course" onClick={() => setEdit({ kind: 'fix', code: opened.course_code, register })}>
+                <ArrowRightLeft size={13} />
+              </Button>
+              <Button size="sm" variant="ghost" disabled={busy} aria-label="Drop from this course" title="Drop from this course" onClick={() => setEdit({ kind: 'drop', code: opened.course_code, register })}>
+                <Trash2 size={13} />
+              </Button>
+            </>
+          )}
+        />
+      )}
+      {edit && editing && (
+        <EditDialog
+          view={view}
+          student={editing}
+          edit={edit}
+          busy={busy}
+          onClose={() => setEdit(null)}
+          onApply={async (action) => {
+            if (await onApply(action)) setEdit(null)
+          }}
+        />
+      )}
     </div>
   )
 }

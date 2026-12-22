@@ -1,5 +1,5 @@
 import { TriangleAlert } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { DisciplineIcon } from './discipline'
 import { Popup } from './Popup'
 import { SearchBox } from './ui'
@@ -16,10 +16,12 @@ export interface RosterStudent {
  * A list of students grouped by programme. A handful reads as one narrow list;
  * a whole class gets a wide popup with the names in columns.
  */
-export function RosterPopup({ title, facts, students, onClose }: {
+export function RosterPopup({ title, facts, students, actions, onClose }: {
   title: string
   facts: string
   students: RosterStudent[]
+  /** Buttons shown at the end of each student's row. */
+  actions?: (register: string) => ReactNode
   onClose: () => void
 }) {
   const [query, setQuery] = useState('')
@@ -64,20 +66,29 @@ export function RosterPopup({ title, facts, students, onClose }: {
           <ul className={`m-0 list-none p-0 ${large ? 'grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-x-6' : ''}`}>
             {list.map((s) =>
               large ? (
-                <li key={s.register_number} className="flex h-12 min-w-0 flex-col justify-center pl-[1.45rem]">
-                  <span className="flex items-center gap-2">
-                    <span className="truncate" title={s.name}>
-                      {s.name}
+                <li key={s.register_number} className="group/row flex h-12 min-w-0 items-center gap-1 pl-[1.45rem]">
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2">
+                      <span className="truncate" title={s.name}>
+                        {s.name}
+                      </span>
+                      {flag(s)}
                     </span>
-                    {flag(s)}
+                    <span className="block text-xs text-muted tabular-nums">{s.register_number}</span>
                   </span>
-                  <span className="text-xs text-muted tabular-nums">{s.register_number}</span>
+                  {/* Buttons wait for the pointer so a full class stays readable. */}
+                  {actions && (
+                    <span className="flex shrink-0 opacity-0 group-hover/row:opacity-100 focus-within:opacity-100">
+                      {actions(s.register_number)}
+                    </span>
+                  )}
                 </li>
               ) : (
                 <li key={s.register_number} className="flex h-9 items-center gap-3 pl-[1.45rem]">
                   <span className="truncate">{s.name}</span>
                   {flag(s)}
                   <span className="ml-auto shrink-0 text-xs text-muted tabular-nums">{s.register_number}</span>
+                  {actions && <span className="flex shrink-0">{actions(s.register_number)}</span>}
                 </li>
               ),
             )}

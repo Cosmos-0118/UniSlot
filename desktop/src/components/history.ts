@@ -1,4 +1,4 @@
-import { CalendarDays, CalendarPlus, FolderOpen, GitPullRequestArrow, Pencil, Trash2, UserPlus, type LucideIcon } from 'lucide-react'
+import { CalendarDays, CalendarPlus, FolderOpen, GitPullRequestArrow, Pencil, RotateCcw, Trash2, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 
 const ACTION_ICONS: Record<string, LucideIcon> = {
   solve: CalendarPlus,
@@ -7,6 +7,8 @@ const ACTION_ICONS: Record<string, LucideIcon> = {
   rectify: GitPullRequestArrow,
   'fix-course': Pencil,
   'drop-course': Trash2,
+  'remove-student': UserMinus,
+  restore: RotateCcw,
 }
 
 export const actionIcon = (action: string) => ACTION_ICONS[action] ?? CalendarDays
@@ -19,6 +21,8 @@ export const ACTIONS: Record<string, string> = {
   rectify: 'Rectification',
   'fix-course': 'Course changed',
   'drop-course': 'Course dropped',
+  'remove-student': 'Student removed',
+  restore: 'Courses restored',
 }
 
 export const actionLabel = (action: string) => ACTIONS[action] ?? action

@@ -6,6 +6,7 @@ pub mod sections;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::HashSet;
 
 pub const DAY_NAMES: [&str; 6] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 pub const SATURDAY: u8 = 5;
@@ -245,6 +246,21 @@ impl Snapshot {
             .collect()
     }
 
+    /// Registrations left unseated on purpose; they neither attend nor clash.
+    pub fn unseated(&self) -> HashSet<(&str, &str)> {
+        let mut out: HashSet<(&str, &str)> = self
+            .run_log
+            .iter()
+            .flat_map(|entry| &entry.parked)
+            .filter_map(|p| Some((p.get("register_number")?.as_str()?, p.get("course_code")?.as_str()?)))
+            .collect();
+        for (code, sections) in &self.course_sections {
+            for register in sections.iter().flat_map(|s| &s.enrolled_students) {
+                out.remove(&(register.as_str(), code.as_str()));
+            }
+        }
+        out
+    }
     pub fn set_extra_u64(&mut self, key: &str, value: u64) {
         self.extra.insert(key.into(), value.into());
     }

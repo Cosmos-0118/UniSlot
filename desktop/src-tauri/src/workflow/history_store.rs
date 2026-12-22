@@ -68,7 +68,7 @@ pub struct HistoryEntry {
     pub id: String,
     pub version: u32,
     pub name: String,
-    /// `solve`, `open`, `late`, `rectify`, `fix-course` or `drop-course`.
+    /// `solve`, `open`, `late`, `rectify`, `fix-course`, `drop-course`, `remove-student` or `restore`.
     pub action: String,
     pub created_at: String,
     pub parent_id: Option<String>,
@@ -503,6 +503,12 @@ fn changes(action: &str, before: Option<&Snapshot>, after: &Snapshot) -> History
             out.edited_student_name = before.students.get(register).map(|s| s.name.clone());
             out.course_from = Some(code.to_string());
             out.course_to = added.first().map(|a| a.1.to_string());
+        }
+    }
+    if action == "remove-student" {
+        if let Some(&(register, _)) = removed.first() {
+            out.edited_student = Some(register.to_string());
+            out.edited_student_name = before.students.get(register).map(|s| s.name.clone());
         }
     }
     out

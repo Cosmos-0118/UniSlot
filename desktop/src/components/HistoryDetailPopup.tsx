@@ -11,6 +11,7 @@ import {
   GitPullRequestArrow,
   LayoutGrid,
   Pencil,
+  RotateCcw,
   ShieldCheck,
   Trash2,
   TriangleAlert,
@@ -27,6 +28,8 @@ import { Badge, Button, field } from './ui'
 
 const STRATEGY: Record<OnFull, string> = {
   new_section: 'Open a new section',
+  equalize: 'New section, level all',
+  buffer: 'Up to 2 extra seats',
   fit: 'Seat over capacity',
   park: 'Leave unseated',
 }
@@ -189,7 +192,7 @@ function timetableFacts(detail: HistoryDetail) {
   ])
 }
 
-export function HistoryDetailPopup({ entry, active, busy, onClose, onSelect, onRename, onActivate, onRectify, onExport }: {
+export function HistoryDetailPopup({ entry, active, busy, onClose, onSelect, onRename, onActivate, onRectify, onRestore, onExport }: {
   entry: HistoryEntry
   active: boolean
   busy: boolean
@@ -198,6 +201,8 @@ export function HistoryDetailPopup({ entry, active, busy, onClose, onSelect, onR
   onRename: (name: string) => Promise<void>
   onActivate: () => void
   onRectify: () => void
+  /** Set when this version is an earlier state of the open timetable. */
+  onRestore?: () => void
   onExport: () => void
 }) {
   const [loaded, setLoaded] = useState<HistoryDetail | null>(null)
@@ -304,6 +309,11 @@ export function HistoryDetailPopup({ entry, active, busy, onClose, onSelect, onR
           <Button size="sm" onClick={onExport}>
             <Download size={14} /> Export
           </Button>
+          {onRestore && (
+            <Button size="sm" disabled={busy} onClick={onRestore} title="Bring back removed or changed courses">
+              <RotateCcw size={14} /> Restore
+            </Button>
+          )}
           <span className="ml-auto" />
           {!active && (
             <Button size="sm" disabled={busy} onClick={onActivate}>

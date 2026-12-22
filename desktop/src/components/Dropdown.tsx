@@ -22,11 +22,13 @@ function Count({ option }: { option: Option<unknown> }) {
 }
 
 /** A select the size of the search box. The first option is the unfiltered default. */
-export function Dropdown<T extends string | number | null>({ value, options, onChange, label }: {
+export function Dropdown<T extends string | number | null>({ value, options, onChange, label, width = 'w-80' }: {
   value: T
   options: Option<T>[]
   onChange: (v: T) => void
   label: string
+  /** Width class, for a dropdown that shares a row with text. */
+  width?: string
 }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -49,7 +51,7 @@ export function Dropdown<T extends string | number | null>({ value, options, onC
   }, [open])
 
   return (
-    <div ref={root} className="relative w-80">
+    <div ref={root} className={`relative shrink-0 ${width}`}>
       <button
         type="button"
         aria-label={label}
