@@ -27,12 +27,19 @@ export function TitleBar({
   busy,
   onChooseWorkbook,
   onOpenFolder,
+  update,
+  updatePercent,
+  onShowUpdate,
 }: {
   screenLabel: string
   document: DocumentSummary | null
   busy: boolean
   onChooseWorkbook: () => void
   onOpenFolder: () => void
+  /** Version of a newer release, if one was found. */
+  update: string | null
+  updatePercent: number | null
+  onShowUpdate: () => void
 }) {
   const [maximized, setMaximized] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -174,6 +181,16 @@ export function TitleBar({
         )}
         <span className="pointer-events-none truncate text-xs font-medium text-ink">{screenLabel}</span>
       </div>
+
+      {update && (
+        <button
+          type="button"
+          onClick={onShowUpdate}
+          className="mr-2 rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-accent hover:brightness-110"
+        >
+          {updatePercent === null ? `Update ${update}` : `Updating ${updatePercent}%`}
+        </button>
+      )}
 
       <button type="button" aria-label="Minimize" className={`${control} hover:bg-raised hover:text-ink`} onClick={() => void getCurrentWindow().minimize()}>
         <Minus size={15} />

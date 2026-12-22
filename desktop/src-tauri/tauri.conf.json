@@ -32,7 +32,7 @@
     "externalBin": ["binaries/unislot-solver"],
     "shortDescription": "Clash-free evening timetables",
     "windows": {
-      "webviewInstallMode": { "type": "downloadBootstrapper" }
+      "webviewInstallMode": { "type": "offlineInstaller" }
     }
   }
 }

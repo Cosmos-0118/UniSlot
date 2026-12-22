@@ -14,6 +14,7 @@ import type {
   RestoreChange,
   Settings,
   Solved,
+  UpdateCheck,
   WorkspaceView,
 } from './types'
 
@@ -52,6 +53,12 @@ export const api = {
   saveNomenclature: (program: string, short: string) => invoke<NomenclatureRow[]>('save_nomenclature', { program, short }),
   removeNomenclature: (program: string) => invoke<NomenclatureRow[]>('remove_nomenclature', { program }),
   importNomenclature: (path: string) => invoke<{ added: number; rows: NomenclatureRow[] }>('import_nomenclature', { path }),
+  checkUpdate: () => invoke<UpdateCheck>('check_update'),
+  installUpdate: () => invoke<void>('install_update'),
+  cancelUpdate: () => invoke<void>('cancel_update'),
+  openReleasePage: () => invoke<void>('open_release_page'),
+  onUpdateProgress: (handler: (p: { received: number; total: number }) => void) =>
+    listen<{ received: number; total: number }>('update-progress', (e) => handler(e.payload)),
   onProgress: (handler: (p: Progress) => void) => listen<Progress>('solve-progress', (e) => handler(e.payload)),
 }
 

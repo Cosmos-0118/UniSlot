@@ -6,7 +6,13 @@ For user workflows, scheduling rules, and solver internals, see [../docs/getting
 
 ---
 
-## Prerequisites
+## Installing and updating
+
+Users need nothing beyond 64-bit Windows 10 or 11: the setup carries the app, the solver with its .NET and Visual C++ runtimes, and the offline WebView2 installer.
+
+The installed app checks this repository's GitHub releases at start-up and every six hours (also **Check for updates** in the sidebar). It downloads the new `UniSlot_<version>_x64-setup.exe`, verifies the SHA-256 GitHub lists for it, installs it and reopens. To ship an update, raise the version in `tauri.conf.json`, `package.json` and `Cargo.toml`, then push a `v<version>` tag.
+
+## Build prerequisites
 
 - **Windows 10 / 11 (x64)** with WebView2 Runtime
 - **Rust** toolchain (`x86_64-pc-windows-msvc`)

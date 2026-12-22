@@ -80,6 +80,14 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Blocks new work while the guard lives; fails if something is running.
+    pub(crate) fn claim_idle(&self) -> Result<impl Drop + Send, String> {
+        if self.busy.swap(true, Ordering::SeqCst) {
+            return Err("UniSlot is still working. Update again when it has finished.".into());
+        }
+        Ok(BusyGuard(self.busy.clone()))
+    }
+
     /// Loads History from `root` and reopens the version that was active last time.
     pub fn restore(&self, root: PathBuf) {
         let mut ws = lock(&self.workspace);

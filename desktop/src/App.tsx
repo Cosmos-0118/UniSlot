@@ -1,5 +1,5 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { CalendarDays, Download, FileInput, GitPullRequestArrow, History, Palette, Tags, Play, TriangleAlert, Users } from 'lucide-react'
+import { CalendarDays, Download, FileInput, GitPullRequestArrow, History, Palette, RefreshCw, Tags, Play, TriangleAlert, Users } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, pickSnapshotFolder, pickWorkbook } from './api'
 import { ClashesView } from './components/ClashesView'
@@ -14,6 +14,7 @@ import { ThemeMenu } from './components/ThemeMenu'
 import { TimetableView } from './components/TimetableView'
 import { TitleBar, type DocumentSummary } from './components/TitleBar'
 import { Toaster, useToasts } from './components/Toaster'
+import { UpdateDialog, useUpdater } from './components/Updater'
 import { Badge } from './components/ui'
 import { applyTheme, initialThemeId } from './themes'
 import type { DataReport, HistoryState, NomenclatureRow, Progress, Settings, Solved, SolveReport, WorkspaceView } from './types'
@@ -47,6 +48,7 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [solving, setSolving] = useState(false)
   const { toasts, notify, dismiss } = useToasts()
+  const updater = useUpdater()
   const [dragging, setDragging] = useState(false)
   /** What the export dialog is saving; a History version or the open timetable. */
   const [exporting, setExporting] = useState<{ historyId?: string; title?: string } | null>(null)
@@ -278,6 +280,9 @@ export default function App() {
         busy={busy}
         onChooseWorkbook={() => void chooseWorkbook()}
         onOpenFolder={() => void openFolder()}
+        update={updater.check?.update?.version ?? null}
+        updatePercent={updater.percent}
+        onShowUpdate={updater.show}
       />
       <div className="relative flex min-h-0 flex-1 overflow-clip pl-16">
         <nav className="group absolute inset-y-0 left-0 z-30 flex w-16 flex-col gap-1 overflow-hidden border-r border-line bg-chrome p-3 transition-[width,box-shadow] duration-150 hover:w-56 hover:shadow-2xl has-[:focus-visible]:w-56 has-[:focus-visible]:shadow-2xl data-open:w-56 data-open:shadow-2xl" data-open={pickingTheme || undefined}>
@@ -321,6 +326,10 @@ export default function App() {
             >
               <Palette size={18} className="shrink-0" />
               <span className={navLabel}>Theme</span>
+            </button>
+            <button type="button" className={`${navItem} text-muted hover:bg-raised hover:text-ink`} onClick={updater.checkNow}>
+              <RefreshCw size={18} className="shrink-0" />
+              <span className={navLabel}>Check for updates</span>
             </button>
           </div>
         </nav>
@@ -412,6 +421,7 @@ export default function App() {
         </main>
       </div>
       {exporting && <ExportModal {...exporting} onClose={() => setExporting(null)} />}
+      <UpdateDialog updater={updater} />
       <Toaster toasts={toasts} onDismiss={dismiss} />
     </div>
   )

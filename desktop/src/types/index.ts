@@ -333,6 +333,12 @@ export interface LateChoices {
   clashes: Record<string, { choice: 'unseat'; courses: string[] } | { choice: 'park' }>
 }
 
+export interface UpdateCheck {
+  current: string
+  installed: boolean
+  update: { version: string; notes: string; published_at: string | null; size: number } | null
+}
+
 export interface NomenclatureRow {
   program: string
   short: string
