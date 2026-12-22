@@ -1,0 +1,188 @@
+// IPC contracts. Field names match the Rust structs.
+
+export const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
+
+export interface Issue {
+  row: number | null
+  category: string
+  message: string
+}
+
+export interface DataStats {
+  total_rows: number
+  students: number
+  courses: number
+  registrations: number
+  split_courses: number
+  sections: number
+  over_limit_students: number
+  math_courses: number
+}
+
+export interface DataReport {
+  ok: boolean
+  file_name: string
+  errors: Issue[]
+  warnings: Issue[]
+  error_count: number
+  warning_count: number
+  stats: DataStats
+}
+
+export interface Settings {
+  allow_saturday_for_math: boolean
+  saturday_extra_course_codes: string[]
+}
+
+export interface Metrics {
+  students: number
+  courses: number
+  sections: number
+  registrations: number
+  red_students: number
+  unavoidable_red: number
+  clash_weight: number
+  day_loads: number[]
+}
+
+export interface Proof {
+  red_proven: boolean
+  clash_proven: boolean
+  balance_proven: boolean
+  red_bound: number
+  clash_bound: number
+}
+
+export interface ScheduleRow {
+  section_id: string
+  course_code: string
+  course_title: string
+  section_number: number
+  split: boolean
+  day: number
+  lane: number
+  students: number
+  faculty: string
+  programs: string
+}
+
+export interface ClashStudent {
+  register_number: string
+  name: string
+  program: string
+  courses: string[]
+  clashes: { day: number; courses: string[] }[]
+  unavoidable: boolean
+}
+
+export interface CoursePair {
+  a: string
+  b: string
+  day: number
+  students: number
+}
+
+export interface StudentView {
+  register_number: string
+  name: string
+  program: string
+  email: string | null
+  courses: { code: string; title: string; section_id: string; day: number | null; clash: boolean }[]
+  red: boolean
+}
+
+export interface RunLogEntry {
+  seq: number
+  at: string
+  mode: string
+  red_after: number
+  registrations_added: number
+  notes: string[]
+}
+
+export interface WorkspaceView {
+  source_name: string
+  allow_saturday: boolean
+  saturday_extras: string[]
+  saturday_open: boolean
+  metrics: Metrics
+  proof: Proof
+  has_proof: boolean
+  schedule: ScheduleRow[]
+  clashes: ClashStudent[]
+  course_pairs: CoursePair[]
+  students: StudentView[]
+  courses: { code: string; title: string; students: number }[]
+  hard_violations: string[]
+  run_log: RunLogEntry[]
+  undo_depth: number
+}
+
+export interface KernelStats {
+  courses: number
+  student_groups: number
+  guaranteed_red: number
+  red_core: number
+  red_components: number
+  clash_core: number
+  clash_components: number
+  milliseconds: number
+}
+
+export interface SolveReport {
+  engine: string
+  warning: string | null
+  proof: Proof
+  stats: KernelStats
+  seconds: number
+  red_students: number
+  clash_weight: number
+  locked_courses: number
+}
+
+export type Progress =
+  | { kind: 'stage'; message: string }
+  | { kind: 'kernel'; stats: KernelStats }
+  | { kind: 'phase'; phase: 1 | 2; component: number; components: number; size: number }
+  | { kind: 'incumbent'; phase: 1 | 2; component: number; objective: number | null; bound: number; seconds: number }
+  | {
+      kind: 'component_done'
+      phase: 1 | 2
+      component: number
+      objective: number
+      bound: number
+      optimal: boolean
+      seconds: number
+    }
+
+export interface Solved {
+  view: WorkspaceView
+  report: SolveReport | null
+}
+
+export type OnFull = 'new_section' | 'fit' | 'park'
+
+export interface LatePreview {
+  full_workbook: boolean
+  additions: number
+  new_students: number
+  new_courses: string[]
+  full_courses: { course_code: string; incoming: number; free_seats: number }[]
+  ignored_removals: number
+}
+
+export interface ChangePreview {
+  added_registrations: number
+  dropped_registrations: number
+  changed_students: number
+  new_students: number
+  removed_students: number
+  new_courses: string[]
+  removed_courses: string[]
+  locked_courses: number
+}
+
+export interface Preview<T> {
+  data: DataReport
+  changes: T | null
+}

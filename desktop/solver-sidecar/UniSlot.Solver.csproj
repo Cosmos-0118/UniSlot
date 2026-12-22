@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>unislot-solver</AssemblyName>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TieredPGO>true</TieredPGO>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Google.OrTools" Version="9.15.6755" />
+  </ItemGroup>
+
+  <!-- OR-Tools' native DLLs need the Visual C++ runtime, which a clean college PC may not have.
+       Ship it app-local inside the single file. The build script points VCRuntimeDir at the VS redist. -->
+  <PropertyGroup>
+    <VCRuntimeDir Condition="'$(VCRuntimeDir)' == ''">$(SystemRoot)\System32</VCRuntimeDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(VCRuntimeDir)\msvcp140.dll;$(VCRuntimeDir)\vcruntime140.dll;$(VCRuntimeDir)\vcruntime140_1.dll">
+      <Link>%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
+  </ItemGroup>
+</Project>
